@@ -20,6 +20,8 @@ export const COACH_NAMES = {
 };
 
 export const VALID_SEMANTIC_INTENTS = new Set([
+  'RECOMMEND_ROUTINE',
+  'CONFIRM_START_WORKOUT',
   'CREATE_WORKOUT',
   'MODIFY_ACTIVE_WORKOUT',
   'LOG_MEAL',
@@ -313,7 +315,13 @@ export function intentToAgentRouting(semantic) {
 
   let route = 'SUPERVISOR_AGENT';
   let involvedAgents = [];
-  if (intent === 'CREATE_WORKOUT' || intent === 'MODIFY_ACTIVE_WORKOUT') {
+  if (intent === 'RECOMMEND_ROUTINE') {
+    route = 'TRAINING_AGENT';
+    involvedAgents = ['recovery', 'training'];
+  } else if (intent === 'CONFIRM_START_WORKOUT') {
+    route = 'TRAINING_AGENT';
+    involvedAgents = ['training'];
+  } else if (intent === 'CREATE_WORKOUT' || intent === 'MODIFY_ACTIVE_WORKOUT') {
     route = 'SUPERVISOR_AGENT';
     involvedAgents = ['recovery', 'training'];
   } else if (intent === 'LOG_MEAL') {
@@ -324,7 +332,7 @@ export function intentToAgentRouting(semantic) {
     involvedAgents = ['recovery'];
   }
 
-  return {
+  const out = {
     intent,
     confidence,
     requires_prescription: requiresPrescription,
@@ -332,6 +340,10 @@ export function intentToAgentRouting(semantic) {
     involvedAgents,
     flags: intent === 'SKIP_OR_REST' ? ['REST_DAY_SKIP'] : [],
   };
+  if (semantic?.targetFocus) {
+    out.targetFocus = String(semantic.targetFocus).trim().toLowerCase();
+  }
+  return out;
 }
 
 export function buildCoachSystemPrompt(langKey, coachName, context = {}, agentRole = 'SUPERVISOR_AGENT', mcpPrescription = null, ragResults = []) {

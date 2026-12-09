@@ -15372,6 +15372,7 @@ function performHardStateReset(prevUid = null) {
   if (typeof HoldOnAiCoach !== 'undefined') {
     clearTimeout(HoldOnAiCoach._setCompletedTimer);
     HoldOnAiCoach.isProcessing = false;
+    HoldOnAiCoach.pendingStartRoutine = null;
     HoldOnAiCoach.messages = [];
     if (typeof HoldOnAiCoach.renderChatMessages === 'function') {
       HoldOnAiCoach.renderChatMessages();
@@ -15897,6 +15898,7 @@ function switchUser(userId, isNew = false) {
     HoldOnMemoryEngine.setAdminToken('');
   }
   if (typeof HoldOnAiCoach !== 'undefined') {
+    HoldOnAiCoach.pendingStartRoutine = null;
     HoldOnAiCoach.messages = [];
     if (typeof HoldOnAiCoach.renderChatMessages === 'function') {
       HoldOnAiCoach.renderChatMessages();
@@ -17368,6 +17370,9 @@ function safeVibrate(pattern) {
 }
 
 function startNewWorkout(name = "自由訓練", initialExercises = []) {
+  if (typeof HoldOnAiCoach !== 'undefined') {
+    HoldOnAiCoach.pendingStartRoutine = null;
+  }
   currentWorkout = {
     name: name,
     startTime: Date.now(),
@@ -24040,6 +24045,7 @@ const useCoachStore = createHoldOnZustandStore((set, get) => ({
     if (typeof HoldOnAiCoach !== 'undefined') {
       clearTimeout(HoldOnAiCoach._setCompletedTimer);
       HoldOnAiCoach.isProcessing = false;
+      HoldOnAiCoach.pendingStartRoutine = null;
       HoldOnAiCoach.messages = [];
       if (typeof HoldOnAiCoach.renderChatMessages === 'function') {
         HoldOnAiCoach.renderChatMessages();
@@ -24142,9 +24148,17 @@ const JevIntentRouter = {
       ? HoldOnVoiceEngine.normalizeSpokenTranscript(userInput)
       : String(userInput || '').trim();
     const text = this.zhNumToArabic(rawPre);
-    // Jev System 1 Fast-Path: zero-latency bypass for pure mic-checks, greetings & thanks
-    if (/^(?:喂+|哈囉|hello|hi|hey|早安|午安|晚安|多謝|謝謝|唔該|ok|收到|試咪|testing)[!！?？。.\s]*$/i.test(text) ||
-        (text.length <= 16 && /(?:聽唔聽到|聽到嗎|在嗎|在不在|睇下.*聽到)/.test(text) && !/(?:痛|攰|累|吃|食|練|蹲|推|睡|瞓)/.test(text))) {
+    const pendingStart = (
+      typeof HoldOnAiCoach !== 'undefined'
+      && HoldOnAiCoach.pendingStartRoutine
+      && (Date.now() - (HoldOnAiCoach.pendingStartRoutine.createdAt || 0) < 15 * 60 * 1000)
+    ) ? HoldOnAiCoach.pendingStartRoutine : null;
+
+    // Jev System 1 Fast-Path: zero-latency bypass for pure mic-checks, greetings & thanks (never swallow pending confirmations!)
+    if (!pendingStart && (
+      /^(?:喂+|哈囉|hello|hi|hey|早安|午安|晚安|多謝|謝謝|唔該|ok|收到|試咪|testing)[!！?？。.\s]*$/i.test(text) ||
+      (text.length <= 16 && /(?:聽唔聽到|聽到嗎|在嗎|在不在|睇下.*聽到)/.test(text) && !/(?:痛|攰|累|吃|食|練|蹲|推|睡|瞓)/.test(text))
+    )) {
       return {
         intent: 'GENERAL_CHAT',
         confidence: 0.99,
@@ -24164,9 +24178,12 @@ const JevIntentRouter = {
       ? HoldOnMemoryEngine.getApiBase()
       : ((window.location && /^https?:$/i.test(window.location.protocol)) ? '' : 'http://localhost:3000');
     const wState = (typeof HoldOnMcpTools !== 'undefined') ? HoldOnMcpTools.get_workout_state() : { inWorkout: false };
-    const savedRoutines = (typeof routines !== 'undefined' && Array.isArray(routines))
-      ? routines.map(r => ({ name: r.name }))
+    const savedRoutines = (typeof userRoutines !== 'undefined' && Array.isArray(userRoutines))
+      ? userRoutines.map(r => ({ name: r.name }))
       : [];
+    const pendingAction = pendingStart
+      ? { type: 'START_RECOMMENDED_ROUTINE', routineId: pendingStart.routineId, routineName: pendingStart.routineName }
+      : null;
 
     try {
       const routeHdrs = (typeof HoldOnMemoryEngine !== 'undefined')
@@ -24179,7 +24196,7 @@ const JevIntentRouter = {
         body: JSON.stringify({
           message: text,
           history: cleanHist,
-          context: { workout: wState, savedRoutines }
+          context: { workout: wState, savedRoutines, pendingAction }
         })
       });
       if (res.ok) {
@@ -24192,16 +24209,50 @@ const JevIntentRouter = {
             route: data.route || 'SUPERVISOR_AGENT',
             involvedAgents: Array.isArray(data.involvedAgents) ? data.involvedAgents : ['recovery'],
             flags: Array.isArray(data.flags) ? data.flags : [],
+            targetFocus: data.targetFocus || null,
             workoutAction: (data.workoutAction && typeof data.workoutAction === 'object') ? data.workoutAction : null
           };
         }
       }
     } catch (e) {}
 
-    return this.classify(text, cleanHist);
+    return this.classify(text, cleanHist, pendingStart);
   },
 
-  classify(userInput, history = []) {
+  classify(userInput, history = [], pendingStart = null) {
+    const t = String(userInput || '').trim();
+    if (pendingStart) {
+      if (/(?:唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel)/i.test(t)) {
+        return {
+          intent: 'GENERAL_CHAT',
+          confidence: 0.9,
+          requires_prescription: false,
+          route: 'SUPERVISOR_AGENT',
+          involvedAgents: [],
+          flags: []
+        };
+      }
+      if (/^(?:(?:yes|yeah|yep|yup|ok|okay|sure|go|start|係|好|好呀|好啊|可以|得|得呀|開始|開波|即刻|馬上|現在|依家|來吧|嚟啦|沒問題|無問題|當然|gogo|let'?s\s*go)[\s,，!！?？。.]*){1,4}$/i.test(t) || /(?:開始訓練|依家開始|現在開始|即刻開始|馬上開始|開波|go\s+ahead|let'?s\s*go)/i.test(t)) {
+        return {
+          intent: 'CONFIRM_START_WORKOUT',
+          confidence: 0.95,
+          requires_prescription: false,
+          route: 'TRAINING_AGENT',
+          involvedAgents: ['training'],
+          flags: []
+        };
+      }
+    }
+    if (/(?:推介|推薦|建議|揀|選|排|編|安排|設計|適合|合適|唔知練咩|不知道練什麼|不知道該練什麼|recommend|suggest|best\s+(?:workout|routine|plan)|workout\s+plan|training\s+plan)/i.test(t) && /(?:課表|計畫|計劃|訓練|routine|program|plan|操|練)/i.test(t)) {
+      return {
+        intent: 'RECOMMEND_ROUTINE',
+        confidence: 0.9,
+        requires_prescription: false,
+        route: 'TRAINING_AGENT',
+        involvedAgents: ['recovery', 'training'],
+        flags: []
+      };
+    }
     return {
       intent: 'GENERAL_CHAT',
       confidence: 0.5,
@@ -24802,6 +24853,7 @@ const HoldOnAiCoach = {
   autoAskEnabled: localStorage.getItem('holdon_auto_ask') !== 'false',
   messages: [],
   isProcessing: false,
+  pendingStartRoutine: null,
   _setCompletedTimer: null,
 
   onSetCompleted(exIndex, setIndex) {
@@ -25505,40 +25557,49 @@ const HoldOnAiCoach = {
     try {
       // Layer 1 & 2: Deterministic Specialist Actions (with transparent thinking steps)
       let agentResult = null;
-      if (routing.intent === 'SKIP_OR_REST' || routing.intent === 'GENERAL_CHAT') {
-        if (routing.intent === 'GENERAL_CHAT' && typeof this.executeHandsFreeWorkoutCommand === 'function') {
-          const wStateNow = HoldOnMcpTools.get_workout_state();
-          if (wStateNow && wStateNow.inWorkout) {
-            agentResult = this.executeHandsFreeWorkoutCommand(text);
-          }
-        }
-      } else if (routing.route === 'TRAINING_AGENT') {
-        agentResult = HoldOnMultiAgentSystem.TrainingAgent.execute(text, routing, memCtx);
-      } else if (routing.route === 'NUTRITION_AGENT') {
-        agentResult = HoldOnMultiAgentSystem.NutritionAgent.execute(text, routing, memCtx);
-      } else if (routing.route === 'RECOVERY_AGENT') {
-        agentResult = HoldOnMultiAgentSystem.RecoveryAgent.execute(text, routing, memCtx);
-      } else if (routing.route === 'CALENDAR_QUERY') {
-        switchTab('records');
-        agentResult = {
-          agent: 'SupervisorAgent',
-          reply: '幫你切到記錄頁面了——上面每顆色點都能直接點進去看當天的訓練量、飲食跟睡眠狀況。',
-          mcpTitle: '生活記錄頁面',
-          mcpAction: '已切換至記錄頁面 ✓',
-          thinkingSteps: [
-            { roleKey: 'router', agentLabel: '需求解析', text: '識別為檢視生活記錄頁面需求' },
-            { roleKey: 'supervisor', agentLabel: '主教練統整', text: '已為你切至日曆記錄總覽頁' }
-          ]
-        };
+      if (routing.intent === 'CONFIRM_START_WORKOUT' && this.pendingStartRoutine) {
+        agentResult = this.confirmAndStartPendingRoutine(text, false);
+      } else if (routing.intent === 'RECOMMEND_ROUTINE') {
+        agentResult = this.executeRecommendRoutineWorkflow(text, routing, memCtx, traceIdx);
       } else {
-        agentResult = HoldOnMultiAgentSystem.SupervisorAgent.execute(text, routing, memCtx);
-        if (!agentResult && typeof this.executeHandsFreeWorkoutCommand === 'function') {
-          agentResult = this.executeHandsFreeWorkoutCommand(text);
-          if (agentResult) {
-            agentResult.thinkingSteps = [
-              { roleKey: 'router', agentLabel: '需求解析', text: '識別為訓練中免動手調整指令' },
-              { roleKey: 'training', agentLabel: '訓練顧問', text: agentResult.mcpAction || '已同步更新進行中組數' }
-            ];
+        if (this.pendingStartRoutine && (routing.intent === 'SKIP_OR_REST' || /(?:唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later)/i.test(text))) {
+          this.pendingStartRoutine = null;
+        }
+        if (routing.intent === 'SKIP_OR_REST' || routing.intent === 'GENERAL_CHAT') {
+          if (routing.intent === 'GENERAL_CHAT' && typeof this.executeHandsFreeWorkoutCommand === 'function') {
+            const wStateNow = HoldOnMcpTools.get_workout_state();
+            if (wStateNow && wStateNow.inWorkout) {
+              agentResult = this.executeHandsFreeWorkoutCommand(text);
+            }
+          }
+        } else if (routing.route === 'TRAINING_AGENT') {
+          agentResult = HoldOnMultiAgentSystem.TrainingAgent.execute(text, routing, memCtx);
+        } else if (routing.route === 'NUTRITION_AGENT') {
+          agentResult = HoldOnMultiAgentSystem.NutritionAgent.execute(text, routing, memCtx);
+        } else if (routing.route === 'RECOVERY_AGENT') {
+          agentResult = HoldOnMultiAgentSystem.RecoveryAgent.execute(text, routing, memCtx);
+        } else if (routing.route === 'CALENDAR_QUERY') {
+          switchTab('records');
+          agentResult = {
+            agent: 'SupervisorAgent',
+            reply: '幫你切到記錄頁面了——上面每顆色點都能直接點進去看當天的訓練量、飲食跟睡眠狀況。',
+            mcpTitle: '生活記錄頁面',
+            mcpAction: '已切換至記錄頁面 ✓',
+            thinkingSteps: [
+              { roleKey: 'router', agentLabel: '需求解析', text: '識別為檢視生活記錄頁面需求' },
+              { roleKey: 'supervisor', agentLabel: '主教練統整', text: '已為你切至日曆記錄總覽頁' }
+            ]
+          };
+        } else {
+          agentResult = HoldOnMultiAgentSystem.SupervisorAgent.execute(text, routing, memCtx);
+          if (!agentResult && typeof this.executeHandsFreeWorkoutCommand === 'function') {
+            agentResult = this.executeHandsFreeWorkoutCommand(text);
+            if (agentResult) {
+              agentResult.thinkingSteps = [
+                { roleKey: 'router', agentLabel: '需求解析', text: '識別為訓練中免動手調整指令' },
+                { roleKey: 'training', agentLabel: '訓練顧問', text: agentResult.mcpAction || '已同步更新進行中組數' }
+              ];
+            }
           }
         }
       }
@@ -25706,6 +25767,202 @@ const HoldOnAiCoach = {
         }
       }
     }
+  },
+
+  executeRecommendRoutineWorkflow(userInput, routing = {}, memCtx = null, traceIdx = null) {
+    const uid = getCurrentUserId();
+    const u = (typeof currentActiveUser !== 'undefined' && currentActiveUser) ? currentActiveUser : {};
+    const gender = u.gender || 'male';
+    const goal = u.goal || 'muscle';
+    const exp = u.experience || 'intermediate';
+    const rawLang = (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.normalizeLang === 'function')
+      ? HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang)
+      : 'zh';
+    const isYue = rawLang === 'yue' || /(?:嘅|唔|咗|啲|邊|點|開波|操)/.test(userInput || '');
+    const isEn = rawLang === 'en' && !/[\u4e00-\u9fff]/.test(userInput || '');
+
+    const progSet = (typeof getRecommendedProgramSet === 'function')
+      ? getRecommendedProgramSet(gender, goal, exp)
+      : null;
+
+    if (!progSet || !Array.isArray(progSet.routines) || progSet.routines.length === 0) {
+      return {
+        agent: 'TrainingAgent',
+        reply: isEn
+          ? 'Tell me your goal and training days, and I will set up a routine for you right away.'
+          : (isYue ? '你目前未有預設組合，你可以直接話我知想操邊個部位，我即時幫你開單！' : '目前尚未載入預設課表，請告訴我今天想練哪個部位，我立刻幫你排！'),
+        mcpTitle: '課表推薦',
+        mcpAction: '等待選擇訓練部位'
+      };
+    }
+
+    const prof = (typeof HoldOnCoachStore !== 'undefined') ? HoldOnCoachStore.getProfile(uid) : null;
+    const bannedIds = new Set(
+      ((prof && Array.isArray(prof.episodicExceptions)) ? prof.episodicExceptions : [])
+        .filter(e => e && e.rule === 'ban' && e.exerciseId)
+        .map(e => e.exerciseId)
+    );
+
+    const baseTs = Date.now();
+    const clonedRoutines = progSet.routines.map((rt, idx) => {
+      const safeExercises = JSON.parse(JSON.stringify(rt.exercises || [])).map(ex => {
+        if (bannedIds.has(ex.id)) {
+          const fallbackId = (ex.id === 'bp' || ex.id === 'db_press') ? 'chest_machine' : (ex.id === 'sq' ? 'leg_press' : ex.id);
+          const meta = (typeof findExerciseById === 'function') ? findExerciseById(fallbackId) : null;
+          return {
+            ...ex,
+            id: fallbackId,
+            name: meta ? meta.name : fallbackId
+          };
+        }
+        return ex;
+      });
+      const newRoutine = {
+        id: `r_ai_rec_${baseTs}_${idx}`,
+        name: rt.name,
+        restTime: rt.restTime || 120,
+        exercises: safeExercises
+      };
+      if (typeof ensureRoutineHasWarmup === 'function') ensureRoutineHasWarmup(newRoutine);
+      return newRoutine;
+    });
+
+    // Replace any previous AI-recommended set cleanly while keeping user's custom routines
+    const customKeep = (Array.isArray(userRoutines) ? userRoutines : [])
+      .filter(r => !String(r.id || '').startsWith('r_ai_rec_') && !clonedRoutines.some(c => c.name === r.name));
+    userRoutines = [...clonedRoutines, ...customKeep];
+    if (typeof saveRoutinesToStorage === 'function') saveRoutinesToStorage();
+    if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
+    if (typeof switchTab === 'function') switchTab('workout');
+
+    // Select Day 1 or focus-matched day
+    const qLow = String(userInput || '').toLowerCase();
+    const focus = routing.targetFocus || (
+      /胸|推|chest|push/.test(qLow) ? 'chest'
+        : (/背|拉|back|pull/.test(qLow) ? 'back'
+        : (/腿|腳|蹲|leg/.test(qLow) ? 'legs' : ''))
+    );
+    let chosenRoutine = clonedRoutines[0];
+    if (focus) {
+      const match = clonedRoutines.find(r => {
+        const rn = String(r.name || '').toLowerCase();
+        if (focus === 'chest') return /胸|推|push|upper/.test(rn);
+        if (focus === 'back') return /背|拉|pull|upper/.test(rn);
+        if (focus === 'legs') return /腿|臀|lower|leg/.test(rn);
+        return false;
+      });
+      if (match) chosenRoutine = match;
+    }
+
+    this.pendingStartRoutine = {
+      routineId: chosenRoutine.id,
+      routineName: chosenRoutine.name,
+      setTitle: progSet.title,
+      daysCount: clonedRoutines.length,
+      targetFocus: focus || null,
+      createdAt: Date.now()
+    };
+
+    const exPreview = (chosenRoutine.exercises || []).slice(0, 4).map(ex => {
+      const meta = (typeof findExerciseById === 'function') ? findExerciseById(ex.id) : null;
+      const exName = meta ? meta.name.split(' (')[0] : (ex.name || ex.id);
+      const setsArr = Array.isArray(ex.defaultSets) ? ex.defaultSets : [];
+      const workSets = setsArr.filter(s => s.tag !== 'W').length || setsArr.length || 3;
+      return `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:rgba(59,130,246,0.14);border:1px solid rgba(59,130,246,0.28);color:#bfdbfe;font-size:0.72rem;">${this.escapeTraceHtml(exName)} <strong>${workSets}組</strong></span>`;
+    }).join('');
+
+    const customHtml = `
+      <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(56,189,248,0.28);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+          <span style="font-size:0.76rem;font-weight:800;color:#38bdf8;">已代入整套課表（共 ${clonedRoutines.length} 天）</span>
+          <span style="font-size:0.7rem;color:#94a3b8;">${this.escapeTraceHtml(progSet.badge || '')}</span>
+        </div>
+        <div style="font-size:0.84rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">首選開練：${this.escapeTraceHtml(chosenRoutine.name)}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;">${exPreview}</div>
+        <button type="button" onclick="HoldOnAiCoach.confirmAndStartPendingRoutine('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#2563eb,#0ea5e9);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
+          ⚡ 立即開始訓練（${this.escapeTraceHtml(chosenRoutine.name)}）
+        </button>
+      </div>
+    `;
+
+    const exCount = (chosenRoutine.exercises || []).length;
+    let reply;
+    if (isEn) {
+      reply = `I've matched and loaded the ${clonedRoutines.length}-day "${progSet.title}" routine for your profile (${exCount} exercises in Day 1: ${chosenRoutine.name}). Want to start training right now?`;
+    } else if (isYue) {
+      reply = `已按你嘅目標同程度幫你揀好並直接代入整套【${progSet.title}】（共 ${clonedRoutines.length} 日，首日「${chosenRoutine.name}」有 ${exCount} 個動作連熱身組）。係咪依家就開始訓練？`;
+    } else {
+      reply = `已依你的目標與程度幫你配對並直接代入整套【${progSet.title}】（共 ${clonedRoutines.length} 天，首日「${chosenRoutine.name}」包含 ${exCount} 個動作與熱身組）。要現在就開始訓練嗎？`;
+    }
+
+    return {
+      agent: 'TrainingAgent',
+      reply,
+      mcpTitle: `已載入 ${clonedRoutines.length} 天完整課表`,
+      mcpAction: `已代入【${progSet.title}】並待機確認啟動「${chosenRoutine.name}」✓`,
+      customHtml,
+      thinkingSteps: [
+        { roleKey: 'router', agentLabel: '需求解析', text: '識別為個人化完整課表推薦需求' },
+        { roleKey: 'recovery', agentLabel: '安全檢核', text: bannedIds.size > 0 ? `已自動過濾 ${bannedIds.size} 項關節禁忌動作` : '已比對個人檔案與安全規則' },
+        { roleKey: 'training', agentLabel: '訓練顧問', text: `已代入【${progSet.title}】(${clonedRoutines.length}天) 並等待確認開始「${chosenRoutine.name}」` }
+      ]
+    };
+  },
+
+  confirmAndStartPendingRoutine(userInput = '', fromButton = false) {
+    let pending = this.pendingStartRoutine;
+    if (!pending && fromButton && Array.isArray(userRoutines) && userRoutines.length > 0) {
+      pending = { routineId: userRoutines[0].id, routineName: userRoutines[0].name };
+    }
+    if (!pending || !pending.routineId) return null;
+
+    this.pendingStartRoutine = null;
+    if (typeof startWorkoutFromRoutine === 'function') {
+      startWorkoutFromRoutine(pending.routineId);
+    }
+
+    setTimeout(() => {
+      if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+        CoachChatBottomSheet.close();
+      }
+    }, 650);
+
+    const rawLang = (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.normalizeLang === 'function')
+      ? HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang)
+      : 'zh';
+    const isYue = rawLang === 'yue' || /(?:好呀|開波|依家|係|得呀|嚟啦)/.test(userInput || '');
+    const isEn = rawLang === 'en' && !/[\u4e00-\u9fff]/.test(userInput || '');
+
+    let reply;
+    if (isEn) {
+      reply = `Let's go! Starting "${pending.routineName}" now — warm up with the first set and keep it controlled!`;
+    } else if (isYue) {
+      reply = `好，即刻開波！已經幫你啟動【${pending.routineName}】，先做第一組熱身活動開關節，有咩隨時叫我！`;
+    } else {
+      reply = `太棒了，我們現在開始！已為你啟動【${pending.routineName}】，先從第一組熱身組開始活動開關節！`;
+    }
+
+    if (fromButton) {
+      this.appendMessage('coach', reply, {
+        mcpTitle: '開始訓練',
+        mcpAction: `已啟動【${pending.routineName}】✓`,
+        ragCitation: '私人教練'
+      });
+      this.updateBarSpeech(`「${reply}」`);
+      if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.speak(reply);
+      return null;
+    }
+
+    return {
+      agent: 'TrainingAgent',
+      reply,
+      mcpTitle: '開始訓練',
+      mcpAction: `已確認並啟動【${pending.routineName}】✓`,
+      thinkingSteps: [
+        { roleKey: 'router', agentLabel: '確認意圖', text: '偵測到學員確認開始推薦課表' },
+        { roleKey: 'training', agentLabel: '訓練啟動', text: `已切換至訓練畫面並載入【${pending.routineName}】` }
+      ]
+    };
   },
 
   applyServerStructuredCoachActions(ollamaRes = {}, streamMeta = {}, routing = null) {

@@ -3064,6 +3064,8 @@ def sanitize_coach_reply(raw_reply: str, lang_key: str = 'zh') -> str:
 
 
 VALID_SEMANTIC_INTENTS = {
+    'RECOMMEND_ROUTINE',
+    'CONFIRM_START_WORKOUT',
     'CREATE_WORKOUT',
     'MODIFY_ACTIVE_WORKOUT',
     'LOG_MEAL',
@@ -3080,7 +3082,7 @@ def resolve_workout_day_state(intent: str, runtime_context: dict) -> str:
         return 'REST_OR_SKIPPED'
     if in_workout:
         return 'ACTIVE'
-    if intent in ('CREATE_WORKOUT', 'MODIFY_ACTIVE_WORKOUT'):
+    if intent in ('CREATE_WORKOUT', 'MODIFY_ACTIVE_WORKOUT', 'RECOMMEND_ROUTINE', 'CONFIRM_START_WORKOUT'):
         return 'SCHEDULED'
     return 'NONE'
 
@@ -3093,7 +3095,13 @@ def intent_to_agent_routing(semantic: dict) -> dict:
     conf = float((semantic or {}).get('confidence') or 0.75)
     conf = max(0.0, min(1.0, round(conf, 2)))
 
-    if intent in ('CREATE_WORKOUT', 'MODIFY_ACTIVE_WORKOUT'):
+    if intent == 'RECOMMEND_ROUTINE':
+        route = 'TRAINING_AGENT'
+        involved = ['recovery', 'training']
+    elif intent == 'CONFIRM_START_WORKOUT':
+        route = 'TRAINING_AGENT'
+        involved = ['training']
+    elif intent in ('CREATE_WORKOUT', 'MODIFY_ACTIVE_WORKOUT'):
         route = 'SUPERVISOR_AGENT'
         involved = ['recovery', 'training']
     elif intent == 'LOG_MEAL':
@@ -3106,7 +3114,7 @@ def intent_to_agent_routing(semantic: dict) -> dict:
         route = 'SUPERVISOR_AGENT'
         involved = []
 
-    return {
+    out = {
         'intent': intent,
         'confidence': conf,
         'requires_prescription': req_rx,
@@ -3114,6 +3122,23 @@ def intent_to_agent_routing(semantic: dict) -> dict:
         'involvedAgents': involved,
         'flags': ['REST_DAY_SKIP'] if intent == 'SKIP_OR_REST' else [],
     }
+    tf = (semantic or {}).get('targetFocus')
+    if tf:
+        out['targetFocus'] = str(tf).strip().lower()
+    return out
+
+
+def _fallback_semantic_intent(msg: str, pending_action: dict = None) -> dict:
+    t = str(msg or '').strip()
+    is_pending_start = isinstance(pending_action, dict) and pending_action.get('type') == 'START_RECOMMENDED_ROUTINE'
+    if is_pending_start:
+        if re.search(r'唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel', t, re.I):
+            return intent_to_agent_routing({'intent': 'GENERAL_CHAT', 'confidence': 0.92})
+        if re.search(r'^(?:(?:yes|yeah|yep|yup|ok|okay|sure|go|start|係|好|好呀|好啊|可以|得|得呀|開始|開波|即刻|馬上|現在|依家|來吧|嚟啦|沒問題|無問題|當然|gogo|let\'?s\s*go)[\s,，!！?？。.]*){1,4}$|開始訓練|依家開始|現在開始|即刻開始|馬上開始|開波|go\s+ahead|let\'?s\s*go', t, re.I):
+            return intent_to_agent_routing({'intent': 'CONFIRM_START_WORKOUT', 'confidence': 0.95})
+    if re.search(r'(?:推介|推薦|建議|揀|選|排|編|安排|設計|適合|合適|唔知練咩|不知道練什麼|不知道該練什麼|recommend|suggest|best\s+(?:workout|routine|plan)|workout\s+plan|training\s+plan)', t, re.I) and re.search(r'(?:課表|計畫|計劃|訓練|routine|program|plan|操|練)', t, re.I):
+        return intent_to_agent_routing({'intent': 'RECOMMEND_ROUTINE', 'confidence': 0.9})
+    return intent_to_agent_routing({'intent': 'GENERAL_CHAT', 'confidence': 0.5, 'requires_prescription': False})
 
 
 def _is_welcome_message(item: dict) -> bool:
@@ -3131,13 +3156,25 @@ def _is_welcome_message(item: dict) -> bool:
 def classify_semantic_intent(user_message: str, history=None, runtime_context: dict = None) -> dict:
     """
     Lightweight LLM Semantic JSON Intent Router using ONLY the last 3 real turns
-    (excluding welcome message) + today's workout state. Cloud-first with instant local fallback.
+    (excluding welcome message) + today's workout state + pendingAction.
     """
     msg = str(user_message or '').strip()
     ctx = runtime_context if isinstance(runtime_context, dict) else {}
     workout = ctx.get('workout') if isinstance(ctx.get('workout'), dict) else {}
     saved_routines = ctx.get('savedRoutines') if isinstance(ctx.get('savedRoutines'), list) else []
     workout_status = 'ACTIVE' if workout.get('inWorkout') else ('SCHEDULED' if saved_routines else 'NONE')
+    pending_action = ctx.get('pendingAction') if isinstance(ctx.get('pendingAction'), dict) else None
+    has_pending_start = bool(pending_action and pending_action.get('type') == 'START_RECOMMENDED_ROUTINE')
+    if has_pending_start:
+        fb_pending = _fallback_semantic_intent(msg, pending_action)
+        if fb_pending.get('intent') == 'CONFIRM_START_WORKOUT' or re.search(r'唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel', msg, re.I):
+            return fb_pending
+
+    pending_str = (
+        f"START_RECOMMENDED_ROUTINE ({pending_action.get('routineName', '')})"
+        if has_pending_start
+        else "NONE"
+    )
 
     filtered_raw = [m for m in (history if isinstance(history, list) else []) if not _is_welcome_message(m)]
     clean_hist = sanitize_chat_history(filtered_raw)[-6:]
@@ -3145,30 +3182,37 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
 
     sys_prompt = (
         "Classify user's latest message (Mandarin/Cantonese/English/Code-switching) into ONE JSON intent:\n"
-        "- CREATE_WORKOUT: plan/build/schedule workout, ask for push/pull/leg day plan, or want to hit heavy PR/chest press.\n"
-        "- MODIFY_ACTIVE_WORKOUT: change sets/reps/weight (e.g. drop 75kg to 65kg 4 sets), swap exercises, report joint pain/unwellness/low energy during an ACTIVE workout, or compound workout+meal update.\n"
+        "- CONFIRM_START_WORKOUT: ONLY when PendingAction is START_RECOMMENDED_ROUTINE and user agrees/confirms to start now (e.g. 'yes', 'ok', '好', '好呀', '開波', '依家開始', 'let us go', '沒問題'); NEVER pick RECOMMEND_ROUTINE for an affirmative reply when PendingAction is active! If user declines ('no', 'later', '唔好', '等陣'), pick GENERAL_CHAT.\n"
+        "- RECOMMEND_ROUTINE: user asks coach to recommend, pick, suggest, or arrange the best/most suitable full workout routine or training plan (e.g. '幫我推介最合適嘅訓練課表', '唔知練咩好幫我排一套', 'recommend a routine for me').\n"
+        "- CREATE_WORKOUT: user wants a single specific exercise/body-part prescription right now (e.g. '今日練胸', '想衝重深蹲').\n"
+        "- MODIFY_ACTIVE_WORKOUT: change sets/reps/weight, swap exercises, report joint pain/unwellness during ACTIVE workout, or compound workout+meal update.\n"
         "- LOG_MEAL: log food/protein shake or ask diet/calories/protein remaining/gap.\n"
         "- SKIP_OR_REST: explicitly refuse/skip gym today (e.g. 好攰算了不去/唔去練/今日休息), take rest day.\n"
-        "- GENERAL_CHAT: pure greeting, thanks, or vague chat needing no workout prescription.\n"
-        'Output ONLY JSON: {"intent":"...","confidence":0.9,"requires_prescription":false}'
+        "- GENERAL_CHAT: pure greeting, thanks, or vague chat needing no workout action.\n"
+        'Output ONLY JSON: {"intent":"...","confidence":0.9,"requires_prescription":false,"targetFocus":null}'
     )
-    user_prompt = f"State:{workout_status}\nRecent:{hist_txt}\nMsg:{msg}"
+    user_prompt = f"State:{workout_status}\nPendingAction:{pending_str}\nRecent:{hist_txt}\nMsg:{msg}"
     messages = [{'role': 'system', 'content': sys_prompt}, {'role': 'user', 'content': user_prompt}]
 
     try:
         res = chat_with_cloud_or_local(
             messages,
             PREFERRED_ROUTER_MODELS,
-            max_tokens=65,
+            max_tokens=75,
             temperature=0.0,
             json_mode=True,
-            timeout=5.0,
+            timeout=6.0,
             num_ctx=1024,
         )
         parsed = extract_json_object(res.get('content', ''))
+        if not parsed or not parsed.get('intent'):
+            return _fallback_semantic_intent(msg, pending_action)
+        if has_pending_start and str(parsed.get('intent', '')).upper() == 'RECOMMEND_ROUTINE' and len(msg) <= 18 and not re.search(r'課表|計畫|計劃|換|別|另|routine|plan', msg, re.I):
+            if not re.search(r'唔好|不要|等陣|遲啲|算了|\bno\b|later|not\s+now', msg, re.I):
+                return intent_to_agent_routing({'intent': 'CONFIRM_START_WORKOUT', 'confidence': 0.92})
         return intent_to_agent_routing(parsed)
     except Exception:
-        return intent_to_agent_routing({'intent': 'GENERAL_CHAT', 'confidence': 0.5, 'requires_prescription': False})
+        return _fallback_semantic_intent(msg, pending_action)
 
 
 def _format_compact_profile(profile: dict) -> str:

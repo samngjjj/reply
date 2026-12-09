@@ -8,6 +8,7 @@ import {
   formatGeminiHistory,
   getActiveModel,
   getCloudProviderHealth,
+  getCloudflareConfig,
   getGeminiKey,
   intentToAgentRouting,
   normalizeLang,
@@ -110,13 +111,25 @@ function normalizeWorkoutAction(raw, userMessage = '') {
   };
 }
 
-function classifyDeterministicIntent(msg) {
+function classifyDeterministicIntent(msg, context = {}) {
   const t = String(msg || '').trim();
+  const pendingAction = context?.pendingAction && typeof context.pendingAction === 'object' ? context.pendingAction : null;
+  if (pendingAction?.type === 'START_RECOMMENDED_ROUTINE') {
+    if (/(?:唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel)/i.test(t)) {
+      return { intent: 'GENERAL_CHAT', confidence: 0.92 };
+    }
+    if (/^(?:(?:yes|yeah|yep|yup|ok|okay|sure|go|start|係|好|好呀|好啊|可以|得|得呀|開始|開波|即刻|馬上|現在|依家|來吧|嚟啦|沒問題|無問題|當然|gogo|let'?s\s*go)[\s,，!！?？。.]*){1,4}$/i.test(t) || /(?:開始訓練|依家開始|現在開始|即刻開始|馬上開始|開波|go\s+ahead|let'?s\s*go)/i.test(t)) {
+      return { intent: 'CONFIRM_START_WORKOUT', confidence: 0.96 };
+    }
+  }
   if (/(?:好攰|好累|唔練|不練|唔去|不去|休息一天|今日算了|skip|rest today)/i.test(t) && !/(?:\?|？|點解|為什麼)/.test(t)) {
     return { intent: 'SKIP_OR_REST', confidence: 0.96 };
   }
   if (/(?:痛|刺痛|拉傷|手腕|肩|膝|腰)/i.test(t) && /(?:痛|幼|細|唔舒服|不舒服)/i.test(t)) {
     return { intent: 'MODIFY_ACTIVE_WORKOUT', confidence: 0.94 };
+  }
+  if (/(?:推介|推薦|建議|揀|選|排|編|安排|設計|適合|合適|唔知練咩|不知道練什麼|不知道該練什麼|recommend|suggest|best\s+(?:workout|routine|plan)|workout\s+plan|training\s+plan)/i.test(t) && /(?:課表|計畫|計劃|訓練|routine|program|plan|操|練)/i.test(t)) {
+    return { intent: 'RECOMMEND_ROUTINE', confidence: 0.92 };
   }
   if (/(?:練胸|胸推|推胸|推日|練背|拉日|練腿|深蹲|課表|workout)/i.test(t)) {
     return { intent: 'CREATE_WORKOUT', confidence: 0.92 };
@@ -408,8 +421,14 @@ async function handleCoachRoute(req, res) {
     return res.status(400).json({ success: false, error: 'Empty message' });
   }
 
-  const det = classifyDeterministicIntent(msg);
-  if (!getGeminiKey() || det) {
+  const ctx = data.context || {};
+  const pendingAction = ctx.pendingAction && typeof ctx.pendingAction === 'object' ? ctx.pendingAction : null;
+  const hasPendingStart = pendingAction?.type === 'START_RECOMMENDED_ROUTINE';
+  const hasCloud = Boolean(getGeminiKey() || getCloudflareConfig());
+  const det = classifyDeterministicIntent(msg, ctx);
+
+  // Use deterministic fast path when offline, for clear pending-start confirmations/declines, or clear non-recommendation commands
+  if (!hasCloud || (det && (hasPendingStart || det.intent !== 'RECOMMEND_ROUTINE'))) {
     const tJev = Date.now();
     return res.status(200).json({
       success: true,
@@ -423,26 +442,55 @@ async function handleCoachRoute(req, res) {
   }
 
   try {
-    const workout = data.context?.workout || {};
+    const workout = ctx.workout || {};
     const workoutStatus = workout.inWorkout ? 'ACTIVE' : 'NONE';
     const exName = workout.exerciseName ? `, exercise=${workout.exerciseName}` : '';
+    const pendingStr = hasPendingStart
+      ? `START_RECOMMENDED_ROUTINE (${pendingAction.routineName || ''})`
+      : 'NONE';
     const sysPrompt = [
       'Classify the user fitness message (Mandarin/Cantonese/English/Code-switching) into ONE JSON object:',
-      '{"intent":"CREATE_WORKOUT|MODIFY_ACTIVE_WORKOUT|LOG_MEAL|SKIP_OR_REST|GENERAL_CHAT","confidence":0.95,"workoutAction":{"type":"COMPLETE_SET|ADJUST_WEIGHT|COMPLETE_AND_ADJUST|ADD_SET|REMOVE_SET|SWAP_EXERCISE|SKIP_REST|SET_REST|NONE","actualReps":null,"actualWeight":null,"weightDelta":null,"targetWeight":null,"targetReps":null,"restSeconds":null,"applyAllRemaining":false,"replacementQuery":null}}',
+      '{"intent":"RECOMMEND_ROUTINE|CONFIRM_START_WORKOUT|CREATE_WORKOUT|MODIFY_ACTIVE_WORKOUT|LOG_MEAL|SKIP_OR_REST|GENERAL_CHAT","confidence":0.95,"targetFocus":null,"workoutAction":{"type":"COMPLETE_SET|ADJUST_WEIGHT|COMPLETE_AND_ADJUST|ADD_SET|REMOVE_SET|SWAP_EXERCISE|SKIP_REST|SET_REST|NONE","actualReps":null,"actualWeight":null,"weightDelta":null,"targetWeight":null,"targetReps":null,"restSeconds":null,"applyAllRemaining":false,"replacementQuery":null}}',
+      '- RECOMMEND_ROUTINE: user asks coach to recommend, suggest, pick, or arrange the best/most suitable full workout routine or training plan (e.g. "幫我推介最合適嘅訓練課表", "唔知練咩好幫我排一套", "recommend a routine for me").',
+      '- CONFIRM_START_WORKOUT: ONLY when PendingAction is START_RECOMMENDED_ROUTINE and user agrees/confirms to start now (e.g. "yes", "ok", "好", "開波", "依家開始"); if user declines ("no", "later", "唔好", "等陣"), do NOT pick CONFIRM_START_WORKOUT.',
       `Current workout status: ${workoutStatus}${exName}`,
+      `PendingAction: ${pendingStr}`,
     ].join('\n');
 
-    const raw = await callGeminiGenerate({
-      systemInstruction: sysPrompt,
-      contents: [
-        ...formatGeminiHistory(data.history).slice(-4),
-        { role: 'user', parts: [{ text: msg }] },
-      ],
-      temperature: 0.1,
-      responseMimeType: 'application/json',
-    });
+    let raw = '';
+    if (getGeminiKey()) {
+      raw = await callGeminiGenerate({
+        systemInstruction: sysPrompt,
+        contents: [
+          ...formatGeminiHistory(data.history).slice(-4),
+          { role: 'user', parts: [{ text: msg }] },
+        ],
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+      });
+    } else {
+      const cfOut = await callCloudLlmWithFallback({
+        systemInstruction: sysPrompt,
+        contents: [
+          ...formatGeminiHistory(data.history).slice(-4),
+          { role: 'user', parts: [{ text: msg }] },
+        ],
+        temperature: 0.1,
+      });
+      raw = cfOut.reply || '';
+    }
 
     const parsed = extractJsonObject(raw);
+    let finalParsed = (parsed && parsed.intent) ? parsed : (det || { intent: 'GENERAL_CHAT', confidence: 0.6 });
+    if (
+      hasPendingStart &&
+      String(finalParsed.intent || '').toUpperCase() === 'RECOMMEND_ROUTINE' &&
+      msg.length <= 18 &&
+      !/(?:課表|計畫|計劃|換|別|另|routine|plan)/i.test(msg) &&
+      !/(?:唔好|不要|等陣|遲啲|算了|\bno\b|later|not\s+now)/i.test(msg)
+    ) {
+      finalParsed = { intent: 'CONFIRM_START_WORKOUT', confidence: 0.92 };
+    }
     const tJev = Date.now();
     return res.status(200).json({
       success: true,
@@ -450,8 +498,8 @@ async function handleCoachRoute(req, res) {
       t_input_received: tIn,
       t_jev_done: tJev,
       intent_latency_ms: Math.max(0, tJev - tIn),
-      ...intentToAgentRouting(parsed),
-      workoutAction: normalizeWorkoutAction(parsed.workoutAction, msg),
+      ...intentToAgentRouting(finalParsed),
+      workoutAction: normalizeWorkoutAction(finalParsed.workoutAction, msg),
     });
   } catch {
     const tJev = Date.now();
@@ -461,7 +509,7 @@ async function handleCoachRoute(req, res) {
       t_input_received: tIn,
       t_jev_done: tJev,
       intent_latency_ms: Math.max(0, tJev - tIn),
-      ...intentToAgentRouting({ intent: 'GENERAL_CHAT', confidence: 0.5 }),
+      ...intentToAgentRouting(det || { intent: 'GENERAL_CHAT', confidence: 0.5 }),
       workoutAction: { type: 'NONE' },
     });
   }
