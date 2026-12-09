@@ -392,14 +392,52 @@
     .hero-section {
       position: relative;
       min-height: 100svh;
-      padding-top: calc(var(--nav-height) + 34px);
-      padding-bottom: 64px;
+      padding-top: var(--nav-height);
+      padding-bottom: 0;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: flex-start;
-      overflow: hidden;
+      overflow-x: clip;
       background: #000000;
+    }
+
+    .hero-opening {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      min-height: calc(100svh - var(--nav-height));
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 0 72px;
+    }
+
+    .hero-scroll-cue {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: rgba(245, 245, 247, 0.48);
+      pointer-events: none;
+      will-change: opacity, transform;
+    }
+
+    .hero-scroll-cue svg {
+      animation: cueBob 2.2s ease-in-out infinite;
+    }
+
+    @keyframes cueBob {
+      0%, 100% { transform: translateY(0); opacity: 0.55; }
+      50% { transform: translateY(5px); opacity: 1; }
     }
 
     .hero-backdrop {
@@ -531,7 +569,7 @@
       justify-content: center;
       gap: 14px;
       flex-wrap: wrap;
-      margin-bottom: 34px;
+      margin-bottom: 0;
     }
 
     /* ==================== TITANIUM IPHONE HARDWARE STAGE ==================== */
@@ -540,13 +578,14 @@
       z-index: 2;
       width: 100%;
       max-width: 1120px;
+      min-height: 82svh;
       margin: 0 auto;
-      padding: 0 24px;
+      padding: 40px 24px 124px;
       display: grid;
       grid-template-columns: 1fr auto 1fr;
       align-items: center;
       gap: 28px;
-      perspective: 1400px;
+      perspective: 1200px;
     }
 
     .hero-callouts-col {
@@ -1364,6 +1403,7 @@
       background: rgba(255, 255, 255, 0.045);
       border-color: rgba(41, 151, 255, 0.42);
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.38);
+      transform: translateX(4px) scale(1.012);
     }
 
     .story-chapter-idx {
@@ -1397,7 +1437,7 @@
       align-items: center;
       justify-content: center;
       position: relative;
-      perspective: 1400px;
+      perspective: 1050px;
     }
 
     .story-ambient-halo {
@@ -1435,36 +1475,48 @@
 
     .story-phone {
       width: 308px;
+      will-change: transform;
+      transform-style: preserve-3d;
+      box-shadow:
+        0 48px 115px rgba(0, 0, 0, 0.9),
+        0 0 0 1px rgba(255, 255, 255, 0.16) inset,
+        0 1.5px 0 rgba(255, 255, 255, 0.32) inset,
+        -6px 10px 0 rgba(36, 40, 48, 0.55);
     }
 
     .story-phone .iphone-screen {
       aspect-ratio: 9 / 17.8;
     }
 
-    .story-float-badge {
+    .story-badge-pos {
       position: absolute;
       z-index: 10;
+      pointer-events: none;
+      transform: translateZ(56px);
+      will-change: transform;
+    }
+
+    .story-badge-pos.top-left {
+      top: 52px;
+      left: -136px;
+    }
+
+    .story-badge-pos.bottom-right {
+      bottom: 76px;
+      right: -136px;
+    }
+
+    .story-float-badge {
+      position: relative;
       padding: 10px 14px;
       border-radius: 14px;
       background: rgba(14, 19, 30, 0.88);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.1) inset;
-      pointer-events: none;
-      max-width: 148px;
-      transform: translateZ(46px);
-      will-change: transform;
-    }
-
-    .story-float-badge.top-left {
-      top: 54px;
-      left: -124px;
-    }
-
-    .story-float-badge.bottom-right {
-      bottom: 78px;
-      right: -124px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 22px 44px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 255, 255, 0.12) inset;
+      max-width: 152px;
+      will-change: transform, opacity;
     }
 
     .story-badge-kicker {
@@ -2573,6 +2625,8 @@
         grid-template-columns: 1fr;
         justify-items: center;
         gap: 20px;
+        min-height: auto;
+        padding: 28px 20px 84px;
         perspective: none;
       }
       #hero-phone-rig {
@@ -2632,10 +2686,10 @@
       .story-phone-rig {
         transform: none !important;
       }
-      .story-float-badge.top-left {
+      .story-badge-pos.top-left {
         left: -108px;
       }
-      .story-float-badge.bottom-right {
+      .story-badge-pos.bottom-right {
         right: -108px;
       }
       .parallax-media-track {
@@ -2663,11 +2717,15 @@
         display: none;
       }
       .hero-section {
-        padding-top: calc(var(--nav-height) + 36px);
+        padding-top: var(--nav-height);
+      }
+      .hero-opening {
+        min-height: calc(100svh - var(--nav-height));
+        padding: 20px 0 56px;
       }
       .hero-depth-grid,
       .hero-depth-ring,
-      .story-float-badge,
+      .story-badge-pos,
       .manifesto-depth-watermark {
         display: none;
       }
@@ -2714,7 +2772,8 @@
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
       .mock-floating-orb,
-      .waveform-bar-row span {
+      .waveform-bar-row span,
+      .hero-scroll-cue svg {
         animation: none !important;
       }
       .parallax-media-track {
@@ -2726,6 +2785,8 @@
       .callout-depth-layer,
       .hero-phone-rig,
       .story-phone-rig,
+      .story-phone,
+      .story-badge-pos,
       .story-float-badge,
       .moment-card-slot,
       .plan-depth-slot,
@@ -2794,23 +2855,29 @@
         <div class="hero-depth-ring" id="hero-depth-ring"></div>
       </div>
 
-      <div class="hero-content">
-        <div class="hero-kicker hero-anim">
-          <span class="hero-kicker-dot" aria-hidden="true"></span>
-          <span>Reply · 免動手語音私人重訓教練</span>
+      <div class="hero-opening">
+        <div class="hero-content">
+          <div class="hero-kicker hero-anim">
+            <span class="hero-kicker-dot" aria-hidden="true"></span>
+            <span>Reply · 免動手語音私人重訓教練</span>
+          </div>
+          <h1 class="hero-title hero-anim">專注每一組。<br>其餘，交給教練。</h1>
+          <p class="hero-subtitle hero-anim">
+            免動手廣東話、國語與英文語音對講，組間自動配重建議與休息計時。把低頭滑手機的時間，完整還給下一次推舉。
+          </p>
+          <div class="hero-actions hero-anim">
+            <a href="./app.html" class="btn-apple-primary">
+              <span>立即免費體驗</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            </a>
+            <a href="#voice-coach" class="btn-apple-ghost">
+              <span>探索語音私教</span>
+            </a>
+          </div>
         </div>
-        <h1 class="hero-title hero-anim">專注每一組。<br>其餘，交給教練。</h1>
-        <p class="hero-subtitle hero-anim">
-          免動手廣東話、國語與英文語音對講，組間自動配重建議與休息計時。把低頭滑手機的時間，完整還給下一次推舉。
-        </p>
-        <div class="hero-actions hero-anim">
-          <a href="./app.html" class="btn-apple-primary">
-            <span>立即免費體驗</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-          </a>
-          <a href="#voice-coach" class="btn-apple-ghost">
-            <span>探索語音私教</span>
-          </a>
+        <div class="hero-scroll-cue hero-anim" id="hero-scroll-cue" aria-hidden="true">
+          <span>向下滾動探索</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </div>
       </div>
 
@@ -2820,7 +2887,7 @@
         <!-- Left Floating Glass HUD Cards (3) -->
         <div class="hero-callouts-col left">
           <div class="callout-depth-layer" data-depth-tier="mid" data-parallax-y="-24" data-parallax-x="-10">
-            <aside class="hero-callout hero-anim" aria-label="免動手語音微調">
+            <aside class="hero-callout" aria-label="免動手語音微調">
               <div class="callout-label">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
                 <span>免動手語音微調</span>
@@ -2831,7 +2898,7 @@
           </div>
 
           <div class="callout-depth-layer" data-depth-tier="near" data-parallax-y="-44" data-parallax-x="-18">
-            <aside class="hero-callout hero-anim" aria-label="熱身遞增感知">
+            <aside class="hero-callout" aria-label="熱身遞增感知">
               <div class="callout-label" style="color:#fbbf24;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
                 <span>熱身遞增感知</span>
@@ -2842,7 +2909,7 @@
           </div>
 
           <div class="callout-depth-layer" data-depth-tier="far" data-parallax-y="-62" data-parallax-x="-14">
-            <aside class="hero-callout hero-anim" aria-label="拍照算飲食">
+            <aside class="hero-callout" aria-label="拍照算飲食">
               <div class="callout-label" style="color:#34d399;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
                 <span>拍照算飲食</span>
@@ -2960,7 +3027,7 @@
         <!-- Right Floating Glass HUD Cards (3) -->
         <div class="hero-callouts-col right">
           <div class="callout-depth-layer" data-depth-tier="near" data-parallax-y="-28" data-parallax-x="10">
-            <aside class="hero-callout hero-anim" aria-label="自動配重建議">
+            <aside class="hero-callout" aria-label="自動配重建議">
               <div class="callout-label" style="color:#34d399;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
                 <span>自動配重建議</span>
@@ -2971,7 +3038,7 @@
           </div>
 
           <div class="callout-depth-layer" data-depth-tier="far" data-parallax-y="-40" data-parallax-x="18">
-            <aside class="hero-callout hero-anim" aria-label="雙教練即時把關">
+            <aside class="hero-callout" aria-label="雙教練即時把關">
               <div class="callout-label">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                 <span>雙教練即時把關</span>
@@ -2982,7 +3049,7 @@
           </div>
 
           <div class="callout-depth-layer" data-depth-tier="mid" data-parallax-y="-66" data-parallax-x="14">
-            <aside class="hero-callout hero-anim" aria-label="9:16 透明完訓貼紙">
+            <aside class="hero-callout" aria-label="9:16 透明完訓貼紙">
               <div class="callout-label" style="color:#ff8a5c;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 13 3 3 5-6"/></svg>
                 <span>9:16 透明完訓貼紙</span>
@@ -3140,15 +3207,19 @@
         <div class="story-stage-right">
           <div class="story-ambient-halo" id="story-ambient-halo" data-chapter="0" aria-hidden="true"></div>
           <div class="story-phone-rig" id="story-phone-rig">
-            <div class="story-float-badge top-left" id="story-badge-top" aria-hidden="true">
-              <div class="story-badge-kicker">即時語音連動</div>
-              <div class="story-badge-val">62.5 kg × 8 · 01:30</div>
+            <div class="story-badge-pos top-left" id="story-badge-pos-top" aria-hidden="true">
+              <div class="story-float-badge" id="story-badge-top">
+                <div class="story-badge-kicker">即時語音連動</div>
+                <div class="story-badge-val">62.5 kg × 8 · 01:30</div>
+              </div>
             </div>
-            <div class="story-float-badge bottom-right" id="story-badge-bottom" aria-hidden="true">
-              <div class="story-badge-kicker">多語直控</div>
-              <div class="story-badge-val">廣東話 / 國語 / EN</div>
+            <div class="story-badge-pos bottom-right" id="story-badge-pos-bottom" aria-hidden="true">
+              <div class="story-float-badge" id="story-badge-bottom">
+                <div class="story-badge-kicker">多語直控</div>
+                <div class="story-badge-val">廣東話 / 國語 / EN</div>
+              </div>
             </div>
-            <div class="iphone-frame story-phone">
+            <div class="iphone-frame story-phone" id="story-phone">
               <span class="iphone-hw-btn action" aria-hidden="true"></span>
               <span class="iphone-hw-btn vol-up" aria-hidden="true"></span>
               <span class="iphone-hw-btn vol-down" aria-hidden="true"></span>
@@ -3673,7 +3744,24 @@
       ];
       let currentChapter = 0;
 
-      function setStoryChapter(index) {
+      function popStoryBadges() {
+        if (typeof window.gsap === 'undefined') return;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const topEl = document.getElementById('story-badge-top');
+        const botEl = document.getElementById('story-badge-bottom');
+        if (!topEl || !botEl) return;
+        gsap.killTweensOf([topEl, botEl]);
+        gsap.fromTo(topEl,
+          { opacity: 0, scale: 0.66, x: 30, y: 10, rotateZ: -8 },
+          { opacity: 1, scale: 1, x: 0, y: 0, rotateZ: 0, duration: 0.56, ease: 'back.out(2.0)', overwrite: 'auto' }
+        );
+        gsap.fromTo(botEl,
+          { opacity: 0, scale: 0.66, x: -30, y: -10, rotateZ: 8 },
+          { opacity: 1, scale: 1, x: 0, y: 0, rotateZ: 0, duration: 0.56, delay: 0.08, ease: 'back.out(2.0)', overwrite: 'auto' }
+        );
+      }
+
+      function setStoryChapter(index, shouldPop = true) {
         if (index === currentChapter && chapterBtns[index]?.classList.contains('active')) return;
         currentChapter = index;
         chapterBtns.forEach((btn, i) => {
@@ -3693,6 +3781,9 @@
           storyBadgeTop.querySelector('.story-badge-val').textContent = badgeData.topV;
           storyBadgeBottom.querySelector('.story-badge-kicker').textContent = badgeData.botK;
           storyBadgeBottom.querySelector('.story-badge-val').textContent = badgeData.botV;
+        }
+        if (shouldPop) {
+          popStoryBadges();
         }
       }
 
@@ -3937,8 +4028,8 @@
 
       // 1. Base 2.5D motion choreography (shared across desktop & mobile; bypassed under prefers-reduced-motion: reduce)
       mm.add('(prefers-reduced-motion: no-preference)', () => {
-        // Hero Entrance Keynote Stagger
-        gsap.from('.hero-anim', {
+        // Hero Opening Keynote Stagger (only above-the-fold elements on load)
+        gsap.from('.hero-opening .hero-anim', {
           opacity: 0,
           y: 26,
           duration: 0.9,
@@ -3947,14 +4038,16 @@
           clearProps: 'transform,opacity'
         });
 
-        gsap.from('#hero-iphone', {
+        gsap.to('#hero-scroll-cue', {
           opacity: 0,
-          y: 56,
-          scale: 0.92,
-          duration: 1.05,
-          delay: 0.22,
-          ease: 'expo.out',
-          clearProps: 'opacity,transform'
+          y: 12,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: '#overview',
+            start: 'top top',
+            end: '+=240',
+            scrub: true
+          }
         });
 
         // Hero Multi-Plane Scroll Scrub
@@ -4208,39 +4301,83 @@
 
       // 2. Desktop-only multi-plane 2.5D scroll scrubs & CSS sticky scrollytelling (NO GSAP pin: true!)
       mm.add('(prefers-reduced-motion: no-preference) and (min-width: 1025px)', () => {
-        gsap.to('#hero-phone-rig', {
-          y: -36,
-          rotateX: 6,
-          scale: 1.03,
-          ease: 'none',
+        // Hero Device Stage: Float-In with 3D Rotation (Phase 1) -> Continued Depth Glide (Phase 2)
+        const heroStageTl = gsap.timeline({
           scrollTrigger: {
-            trigger: '#overview',
-            start: 'top top',
-            end: 'bottom top',
-            scrub: 0.85
+            trigger: '.hero-device-stage',
+            start: 'top 96%',
+            end: 'bottom 20%',
+            scrub: 0.9
           }
         });
 
-        document.querySelectorAll('.callout-depth-layer[data-parallax-y]').forEach((layer) => {
+        heroStageTl.fromTo('#hero-phone-rig',
+          { opacity: 0, y: 128, rotateX: 28, rotateY: -22, rotateZ: -5, scale: 0.82 },
+          { opacity: 1, y: 0, rotateX: 0, rotateY: 0, rotateZ: 0, scale: 1, duration: 0.52, ease: 'power2.out' },
+          0
+        );
+
+        const leftOffsets = [
+          { x: -120, y: 88, rZ: -8, delay: 0.06 },
+          { x: -145, y: 112, rZ: -11, delay: 0.15 },
+          { x: -115, y: 130, rZ: -7, delay: 0.24 }
+        ];
+        document.querySelectorAll('.hero-callouts-col.left .callout-depth-layer').forEach((layer, idx) => {
+          const cfg = leftOffsets[idx] || leftOffsets[0];
           const distY = Number(layer.dataset.parallaxY || -36);
-          const distX = Number(layer.dataset.parallaxX || 0);
-          const baseRotY = layer.closest('.hero-callouts-col.left') ? 7 : -7;
-          gsap.fromTo(layer,
-            { y: 0, x: 0, rotateY: baseRotY },
-            {
-              y: distY,
-              x: distX,
-              rotateY: baseRotY * 0.4,
-              ease: 'none',
-              scrollTrigger: {
-                trigger: '#overview',
-                start: 'top top',
-                end: 'bottom top',
-                scrub: 0.85
-              }
-            }
+          const distX = Number(layer.dataset.parallaxX || -12);
+          heroStageTl.fromTo(layer,
+            { opacity: 0, x: cfg.x, y: cfg.y, rotateY: 32, rotateZ: cfg.rZ, scale: 0.76 },
+            { opacity: 1, x: 0, y: 0, rotateY: 7, rotateZ: 0, scale: 1, duration: 0.42, ease: 'power2.out' },
+            cfg.delay
+          );
+          heroStageTl.to(layer,
+            { y: distY, x: distX, rotateY: 2.8, duration: 0.45, ease: 'none' },
+            0.55
           );
         });
+
+        const rightOffsets = [
+          { x: 120, y: 88, rZ: 8, delay: 0.09 },
+          { x: 145, y: 112, rZ: 11, delay: 0.18 },
+          { x: 115, y: 130, rZ: 7, delay: 0.27 }
+        ];
+        document.querySelectorAll('.hero-callouts-col.right .callout-depth-layer').forEach((layer, idx) => {
+          const cfg = rightOffsets[idx] || rightOffsets[0];
+          const distY = Number(layer.dataset.parallaxY || -36);
+          const distX = Number(layer.dataset.parallaxX || 12);
+          heroStageTl.fromTo(layer,
+            { opacity: 0, x: cfg.x, y: cfg.y, rotateY: -32, rotateZ: cfg.rZ, scale: 0.76 },
+            { opacity: 1, x: 0, y: 0, rotateY: -7, rotateZ: 0, scale: 1, duration: 0.42, ease: 'power2.out' },
+            cfg.delay
+          );
+          heroStageTl.to(layer,
+            { y: distY, x: distX, rotateY: -2.8, duration: 0.45, ease: 'none' },
+            0.55
+          );
+        });
+
+        heroStageTl.to('#hero-phone-rig',
+          { y: -28, rotateX: 6, scale: 1.02, duration: 0.45, ease: 'none' },
+          0.55
+        );
+
+        // One-shot spring pop-out accent on Hero callout cards upon arrival
+        gsap.fromTo('.hero-callout',
+          { scale: 0.88 },
+          {
+            scale: 1,
+            duration: 0.62,
+            stagger: 0.08,
+            ease: 'back.out(1.85)',
+            clearProps: 'transform',
+            scrollTrigger: {
+              trigger: '.hero-device-stage',
+              start: 'top 72%',
+              once: true
+            }
+          }
+        );
 
         // Act 2 Desktop staggered column parallax & inner photo windows
         const colRanges = [
@@ -4298,6 +4435,13 @@
         });
 
         // Act 3 CSS Sticky 2.5D Story Stage (driven purely by .story-scroll-track scroll progress)
+        ScrollTrigger.create({
+          trigger: '#story-pin-trigger',
+          start: 'top 70%',
+          once: true,
+          onEnter: () => popStoryBadges()
+        });
+
         const storyTl = gsap.timeline({
           scrollTrigger: {
             trigger: '#story-pin-trigger',
@@ -4307,7 +4451,7 @@
             onUpdate: (self) => {
               const p = self.progress;
               const idx = Math.min(3, Math.floor(p * 4));
-              setStoryChapter(idx);
+              setStoryChapter(idx, true);
             }
           }
         });
@@ -4315,12 +4459,12 @@
         storyTl.fromTo('#story-progress-fill', { scaleY: 0.15 }, { scaleY: 1, ease: 'none', duration: 1 }, 0);
 
         storyTl.fromTo('#story-phone-rig',
-          { rotateY: -9, rotateX: 4 },
+          { rotateY: -22, rotateX: 10, rotateZ: -2.5 },
           {
             keyframes: [
-              { rotateY: -2, rotateX: 1.5, duration: 0.33, ease: 'none' },
-              { rotateY: 7, rotateX: 4.5, duration: 0.34, ease: 'none' },
-              { rotateY: -5, rotateX: 2, duration: 0.33, ease: 'none' }
+              { rotateY: -6, rotateX: -5, rotateZ: 1.5, duration: 0.33, ease: 'none' },
+              { rotateY: 20, rotateX: 8, rotateZ: 2.5, duration: 0.34, ease: 'none' },
+              { rotateY: -16, rotateX: -4, rotateZ: -1.5, duration: 0.33, ease: 'none' }
             ]
           },
           0
@@ -4332,15 +4476,15 @@
           0
         );
 
-        storyTl.fromTo('#story-badge-top',
-          { y: 12 },
-          { y: -18, ease: 'none', duration: 1 },
+        storyTl.fromTo('#story-badge-pos-top',
+          { y: 16 },
+          { y: -22, ease: 'none', duration: 1 },
           0
         );
 
-        storyTl.fromTo('#story-badge-bottom',
-          { y: -10 },
-          { y: 20, ease: 'none', duration: 1 },
+        storyTl.fromTo('#story-badge-pos-bottom',
+          { y: -14 },
+          { y: 24, ease: 'none', duration: 1 },
           0
         );
 
@@ -4396,22 +4540,43 @@
         });
       });
 
-      // 3. Tablet & Mobile Hero Phone subtle scrub
+      // 3. Tablet & Mobile Hero Phone float-in & subtle scrub
       mm.add('(prefers-reduced-motion: no-preference) and (max-width: 1024px)', () => {
-        gsap.to('#hero-phone-rig', {
-          y: -16,
-          scale: 1.02,
-          ease: 'none',
+        gsap.fromTo('#hero-phone-rig',
+          { opacity: 0, y: 52, rotateX: 12, scale: 0.9 },
+          {
+            opacity: 1,
+            y: 0,
+            rotateX: 0,
+            scale: 1,
+            duration: 0.85,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
+            scrollTrigger: {
+              trigger: '.hero-device-stage',
+              start: 'top 86%',
+              once: true
+            }
+          }
+        );
+
+        gsap.from('.hero-callout', {
+          opacity: 0,
+          y: 28,
+          scale: 0.92,
+          duration: 0.65,
+          stagger: 0.08,
+          ease: 'back.out(1.6)',
+          clearProps: 'transform,opacity',
           scrollTrigger: {
-            trigger: '#overview',
-            start: 'top top',
-            end: 'bottom top',
-            scrub: 0.9
+            trigger: '.hero-callouts-col',
+            start: 'top 88%',
+            once: true
           }
         });
       });
 
-      // 4. Desktop Pointer 2.5D Camera Sway & Bento Specular Spotlight (with full cleanup)
+      // 4. Desktop Pointer 2.5D Mouse-Facing Tracking (Hero + Act 3 Story Phone) & Bento Specular Spotlight
       mm.add('(prefers-reduced-motion: no-preference) and (min-width: 1025px) and (hover: hover) and (pointer: fine)', () => {
         const cleanups = [];
         const heroSec = document.getElementById('overview');
@@ -4428,18 +4593,18 @@
           let heroVisible = true;
 
           const tickSway = () => {
-            curX += (targetX - curX) * 0.08;
-            curY += (targetY - curY) * 0.08;
+            curX += (targetX - curX) * 0.085;
+            curY += (targetY - curY) * 0.085;
 
-            const rotY = curX * 4.5;
-            const rotX = -curY * 3.0;
+            const rotY = curX * 12.0;
+            const rotX = -curY * 8.0;
             heroIphone.style.transform = `perspective(1200px) rotateY(${rotY.toFixed(2)}deg) rotateX(${rotX.toFixed(2)}deg)`;
 
             if (leftCol) {
-              leftCol.style.transform = `translate3d(${(curX * -8).toFixed(2)}px, ${(curY * -5).toFixed(2)}px, 0)`;
+              leftCol.style.transform = `translate3d(${(curX * -12).toFixed(2)}px, ${(curY * -7).toFixed(2)}px, 0)`;
             }
             if (rightCol) {
-              rightCol.style.transform = `translate3d(${(curX * -8).toFixed(2)}px, ${(curY * -5).toFixed(2)}px, 0)`;
+              rightCol.style.transform = `translate3d(${(curX * -12).toFixed(2)}px, ${(curY * -7).toFixed(2)}px, 0)`;
             }
 
             if (heroVisible && (Math.abs(targetX - curX) > 0.002 || Math.abs(targetY - curY) > 0.002)) {
@@ -4488,6 +4653,83 @@
             heroIphone.style.transform = '';
             if (leftCol) leftCol.style.transform = '';
             if (rightCol) rightCol.style.transform = '';
+          });
+        }
+
+        // Act 3 Story Phone Mouse-Facing 3D Tracking
+        const storySec = document.getElementById('voice-coach');
+        const storyStageRight = document.querySelector('.story-stage-right');
+        const storyPhone = document.getElementById('story-phone');
+        const storyHaloEl = document.getElementById('story-ambient-halo');
+
+        if (storySec && storyStageRight && storyPhone) {
+          let sTargetX = 0;
+          let sTargetY = 0;
+          let sCurX = 0;
+          let sCurY = 0;
+          let sRafId = null;
+          let storyVisible = false;
+
+          const tickStoryPhone = () => {
+            sCurX += (sTargetX - sCurX) * 0.095;
+            sCurY += (sTargetY - sCurY) * 0.095;
+
+            const rotY = sCurX * 14.0;
+            const rotX = -sCurY * 10.0;
+            storyPhone.style.transform = `perspective(1050px) rotateY(${rotY.toFixed(2)}deg) rotateX(${rotX.toFixed(2)}deg)`;
+
+            if (storyHaloEl) {
+              storyHaloEl.style.transform = `translate3d(calc(-50% + ${(sCurX * -16).toFixed(2)}px), calc(-50% + ${(sCurY * -12).toFixed(2)}px), 0)`;
+            }
+
+            if (storyVisible && (Math.abs(sTargetX - sCurX) > 0.002 || Math.abs(sTargetY - sCurY) > 0.002)) {
+              sRafId = requestAnimationFrame(tickStoryPhone);
+            } else {
+              sRafId = null;
+            }
+          };
+
+          const kickStory = () => {
+            if (!sRafId && storyVisible) {
+              sRafId = requestAnimationFrame(tickStoryPhone);
+            }
+          };
+
+          const sIo = new IntersectionObserver((entries) => {
+            storyVisible = entries[0]?.isIntersecting ?? false;
+            if (!storyVisible && sRafId) {
+              cancelAnimationFrame(sRafId);
+              sRafId = null;
+            }
+          }, { threshold: 0.05 });
+          sIo.observe(storySec);
+
+          const onStoryMove = (e) => {
+            const rect = storyStageRight.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const rawX = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+            const rawY = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+            sTargetX = Math.max(-1, Math.min(1, rawX));
+            sTargetY = Math.max(-1, Math.min(1, rawY));
+            kickStory();
+          };
+
+          const onStoryLeave = () => {
+            sTargetX = 0;
+            sTargetY = 0;
+            kickStory();
+          };
+
+          storySec.addEventListener('pointermove', onStoryMove, { passive: true });
+          storySec.addEventListener('pointerleave', onStoryLeave);
+
+          cleanups.push(() => {
+            if (sRafId) cancelAnimationFrame(sRafId);
+            sIo.disconnect();
+            storySec.removeEventListener('pointermove', onStoryMove);
+            storySec.removeEventListener('pointerleave', onStoryLeave);
+            storyPhone.style.transform = '';
+            if (storyHaloEl) storyHaloEl.style.transform = '';
           });
         }
 
