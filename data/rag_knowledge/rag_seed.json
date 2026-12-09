@@ -1,0 +1,317 @@
+[
+  {
+    "id": "gear_wrist_wraps",
+    "uri": "kb://sports-science/seed/gear_wrist_wraps",
+    "topic": "骨架特性與護具指南",
+    "title": "細骨架／手腕細推類動作護腕與握槓對線",
+    "keywords": ["骨架細", "手腕細", "手腕較細", "手腕痛", "手腕不適", "折腕", "護腕", "腕關節", "推胸", "wrist"],
+    "memory_triggers": ["wrist_pain", "small_frame"],
+    "recommendation": "手腕偏細做推類容易折腕增加關節背屈力矩。重組建議配戴【護腕 (Wrist Wraps)】包覆橫跨腕關節交界處限制過度後折，握槓時把槓壓在掌根上方對齊前臂骨軸線。",
+    "source": "上肢腕關節生物力學力矩原則（減少背屈力矩臂並維持橈尺骨軸線垂直傳導）",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.95,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "gear_lifting_straps",
+    "uri": "kb://sports-science/seed/gear_lifting_straps",
+    "topic": "骨架特性與護具指南",
+    "title": "練背手先酸／握不住拉力帶推薦",
+    "keywords": ["手先酸", "手酸", "前臂酸", "前臂先", "握不住", "握力不夠", "滑掉", "拉力帶", "練背", "strap"],
+    "memory_triggers": ["grip_bottleneck"],
+    "recommendation": "若練背或硬舉總是前臂先疲勞握不住，熱身組保留徒手握槓練握力，正式工作組直接上【拉力帶 (Lifting Straps)】減少握力疲勞、提升握持安全感並維持訓練組動作速度與背肌刺激。",
+    "source": "Jukic et al. (2021, Physiology & Behavior) — 拉力帶減緩握力疲勞並維持硬舉動作速度與表現",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.92,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_bench_press",
+    "uri": "kb://sports-science/seed/tech_bench_press",
+    "topic": "胸部動作精修",
+    "title": "槓鈴臥推安全握距、手肘角與 J 字弧線軌跡",
+    "keywords": ["臥推", "平胸", "胸推", "槓鈴臥推", "推胸", "槓鈴軌跡", "夾擠", "肩膀痛", "觸胸", "leg drive", "bench"],
+    "memory_triggers": ["shoulder_pain", "small_frame", "wrist_pain"],
+    "recommendation": "握距抓 ≤1.5 倍肩峰寬讓手肘維持約 45°–60°（避開 >1.5 倍與 90° 外展的高肩傷風險），槓壓掌根不折腕、肩胛後收下沉並雙腳踩穩；下放至下胸／胸骨下段後沿微斜 J 字弧線立刻斜向推回肩上縮短力矩臂。",
+    "source": "Green & Comfort (2007, Strength Cond J)；Madsen & McLaughlin (1984, Med Sci Sports Exerc)",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.88,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_incline_chest_fly",
+    "uri": "kb://sports-science/seed/tech_incline_chest_fly",
+    "topic": "胸部動作精修",
+    "title": "上斜臥推 30° 角度與夾胸、雙槓發力原則",
+    "keywords": ["上斜", "上胸", "啞鈴臥推", "飛鳥", "夾胸", "蝴蝶機", "雙槓", "撐體", "臂屈伸", "incline"],
+    "memory_triggers": ["shoulder_pain"],
+    "recommendation": "上斜臥推將椅背調在約 30° 最能最佳化上胸鎖骨部活化（升至 45°–60° 負荷會大量轉移給前三角）；夾胸專注胸肌水平內收、雙槓適度前傾但不強迫超過無痛肩伸展深度。",
+    "source": "Rodríguez-Ridao et al. (2020, Int J Environ Res Public Health)；Lauver et al. (2016)",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.85,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_ohp_overhead_press",
+    "uri": "kb://sports-science/seed/tech_ohp_overhead_press",
+    "topic": "肩部動作精修",
+    "title": "過頭肩推核心對線與路徑控制",
+    "keywords": ["肩推", "ohp", "推舉", "阿諾", "軍事推舉", "過頭", "肩膀推", "折腰"],
+    "memory_triggers": ["lower_back", "wrist_pain"],
+    "recommendation": "過頭肩推先收緊臀腹讓肋骨與骨盆對齊避免過度挺腰折背；上推過頭後將重物鎖定於肩與足中正上方力線處，維持腕關節直立不背屈（骨架細者重組可配戴護腕）。",
+    "source": "NSCA Essentials of Strength Training and Conditioning (4th ed.) 過頭推舉技術與脊柱中立原則",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.86,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_lateral_raise_face_pull",
+    "uri": "kb://sports-science/seed/tech_lateral_raise_face_pull",
+    "topic": "肩部動作精修",
+    "title": "肩胛平面 30° 側平舉與面拉外旋平衡",
+    "keywords": ["側平舉", "中三角", "飛鳥", "斜方肌", "聳肩", "面拉", "後三角", "反向飛鳥", "圓肩", "face pull", "lateral"],
+    "memory_triggers": ["shoulder_pain"],
+    "recommendation": "側平舉改朝身體斜前方約 30°（肩胛骨平面 Scaption）抬起，比純 0° 左右平舉更保留肩峰下空間並降低棘上肌夾擠；面拉往臉部拉同時配合肩外旋，強化後三角與旋轉肌袖平衡推胸張力。",
+    "source": "Neumann (2016, Kinesiology of the Musculoskeletal System) 肩胛平面與肩峰下夾擠生物力學",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.85,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_deadlift_slack",
+    "uri": "kb://sports-science/seed/tech_deadlift_slack",
+    "topic": "背部與鉸鏈精修",
+    "title": "硬舉足中定位與起槓前消除空隙（Pull the Slack Out）",
+    "keywords": ["硬舉", "傳統硬舉", "相撲硬舉", "拉掉空隙", "圓背", "起槓", "腰痠", "deadlift", "slack"],
+    "memory_triggers": ["lower_back"],
+    "recommendation": "槓鈴貼正足中（Mid-foot），雙手握穩並繃緊核心與背闊肌先向上預緊拉力、消除槓套與槓片空隙，感受到全身張力固定好腰椎中立再踩實發力起槓，切忌鬆垮急拉。長股骨／腰壓高者可考慮相撲站距減小軀幹前傾與腰椎力矩。",
+    "source": "Hales (2010, Strength & Conditioning Journal)；NSCA Essentials of Strength Training and Conditioning (4th ed.)",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.88,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_rdl_hamstring",
+    "uri": "kb://sports-science/seed/tech_rdl_hamstring",
+    "topic": "背部與鉸鏈精修",
+    "title": "羅馬尼亞硬舉 RDL 髖鉸鏈與無代償行程",
+    "keywords": ["rdl", "羅馬尼亞", "腿後", "膕繩肌", "直膝硬舉", "大腿後側"],
+    "memory_triggers": ["lower_back", "grip_bottleneck"],
+    "recommendation": "RDL 膝蓋保持微屈固定不隨意蹲低，全程用髖關節屈曲把臀部水平往後推、槓貼近大腿與小腿下放；降至腿後側充滿伸展張力且腰椎仍維持中立即反轉推起，重組手握先累可搭拉力帶。",
+    "source": "Hales (2010, Strength & Conditioning Journal)；Jukic et al. (2021, Physiology & Behavior)",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.86,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_lat_pulldown_pullup",
+    "uri": "kb://sports-science/seed/tech_lat_pulldown_pullup",
+    "topic": "背部與鉸鏈精修",
+    "title": "胸前正握滑輪下拉與引體向上實證要點",
+    "keywords": ["滑輪下拉", "引體向上", "背闊肌", "倒三角", "直臂下壓", "寬握", "沒感覺", "pulldown"],
+    "memory_triggers": ["grip_bottleneck"],
+    "recommendation": "下拉務必走身體前側（胸前）路徑——拉至胸前比頸後更能活化背闊肌且肩關節更安全；採用正握（掌心朝前）對背闊肌肌電徵召高於反握，而寬握與肩寬握距主效益相近，選肩膀最舒服的寬度即可。",
+    "source": "Signorile et al. (2002, JSCR)；Lusk, Hale & Russell (2010, JSCR)",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.86,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_rows_cable_barbell",
+    "uri": "kb://sports-science/seed/tech_rows_cable_barbell",
+    "topic": "背部與鉸鏈精修",
+    "title": "坐姿／啞鈴划船穩定軀幹與肩胛活動",
+    "keywords": ["划船", "坐姿划船", "槓鈴划船", "啞鈴划船", "t型槓", "中背", "菱形肌", "row"],
+    "memory_triggers": ["grip_bottleneck", "lower_back"],
+    "recommendation": "在腰椎保持中立下完成肩胛骨適度前引伸展與後收夾背；若俯身槓鈴划船下背負荷太高或握力先爆，可改單臂支撐啞鈴划船／坐姿器械划船並於正式重組搭配拉力帶減少握力限制。",
+    "source": "Jukic et al. (2021, Physiology & Behavior)；NSCA 划船脊椎中立與肩胛控制原則",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.85,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_squat_mechanics",
+    "uri": "kb://sports-science/seed/tech_squat_mechanics",
+    "topic": "下肢蹲推精修",
+    "title": "深蹲站距結構、舉重鞋／護膝與屁股眨眼防線",
+    "keywords": ["深蹲", "前蹲", "屁股眨眼", "腳跟離地", "膝內扣", "骨盆後傾", "護膝", "舉重鞋", "腳跟墊片", "長股骨", "四肢長", "squat", "butt wink"],
+    "memory_triggers": ["knee_pain", "long_limbs", "small_frame"],
+    "recommendation": "依個人髖關節結構調整站距，只蹲至能維持腰椎中立（無明顯骨盆後傾屁股眨眼）的安全深度。若踝背屈緊或腳跟離地，穿墊高鞋跟舉重鞋可減少軀幹前傾與腰椎剪力；重組穿標準建議尺寸的 7mm 氯丁橡膠護膝可輔助深蹲穩定（勿刻意買小一號）。",
+    "source": "Sato et al. (2012, JSCR)；Legg et al. (2017)；Machek et al. (2021, JSCR)；McGill (2015)",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.88,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_leg_press_placements",
+    "uri": "kb://sports-science/seed/tech_leg_press_placements",
+    "topic": "下肢蹲推精修",
+    "title": "45度腿部推舉高低腳位力矩與尾椎安全線",
+    "keywords": ["腿推", "腿部推舉", "leg press", "踩哪裡", "腳位"],
+    "memory_triggers": ["knee_pain", "lower_back"],
+    "recommendation": "踏板偏低腳位產生較大屈膝角度、偏重股四頭肌；踏板較高較寬腳位放大髖屈伸幅度、提升臀大肌參與度並減輕腳踝受限。無論踩高低位置，下放到底時薦椎與臀部必須緊貼靠墊，不可捲腰離墊。",
+    "source": "下肢多關節關節力矩生物力學（膝延伸 vs 髖延伸力臂）與腰椎屈曲剪力防護（McGill, 2015）",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.85,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_bulgarian_split_squat",
+    "uri": "kb://sports-science/seed/tech_bulgarian_split_squat",
+    "topic": "下肢蹲推精修",
+    "title": "保加利亞分腿蹲直立（練腿）vs 前傾（練臀）",
+    "keywords": ["保加利亞", "分腿蹲", "弓步蹲", "箭步蹲", "單腿", "split squat", "lunge"],
+    "memory_triggers": ["knee_pain"],
+    "recommendation": "保加利亞分腿蹲偏重股四頭時，前腳距離較近且保持軀幹垂直直立讓膝蓋充分往前屈膝；若想偏重臀大肌與腿後側，前腳踩遠一步並從髖部讓軀幹順勢前傾做髖絞鏈。",
+    "source": "BMC Sports Science, Medicine and Rehabilitation（分腿蹲直立與前傾姿勢之肌電 EMG 與關節力矩比較研究）",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.85,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_hip_thrust_glutes",
+    "uri": "kb://sports-science/seed/tech_hip_thrust_glutes",
+    "topic": "下肢蹲推精修",
+    "title": "槓鈴臀推收下巴與頂峰骨盆後傾細節",
+    "keywords": ["臀推", "後踢臀", "翹臀", "臀大肌", "hip thrust", "骨盆後傾", "收下巴"],
+    "memory_triggers": ["lower_back"],
+    "recommendation": "上背靠穩椅緣並擺好推起頂端小腿約垂直地面之距離；全程保持微收下巴與肋骨內壓，在最頂峰刻意做輕微「骨盆後傾／夾臀」，避免過度拱腰頂重造成下背不適。",
+    "source": "Contreras 臀推生物力學原則（骨盆後傾最大化臀大肌縮短並降低腰椎過伸剪力）",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.85,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_leg_isolation_calf",
+    "uri": "kb://sports-science/seed/tech_leg_isolation_calf",
+    "topic": "下肢蹲推精修",
+    "title": "站姿伸直膝小腿訓練與伸展區間肌肥大",
+    "keywords": ["腿屈伸", "腿後屈", "小腿", "提踵", "小腿肌", "calf", "extension", "curl"],
+    "memory_triggers": ["knee_pain"],
+    "recommendation": "研究實證顯示站姿提踵（膝伸直拉長雙關節腓腸肌）帶來顯著優於坐姿曲膝的小腿三頭肌肥大成長；動作中特別強調在底端伸展拉長位置受控發力，避免靠阿基里斯腱快速反彈。",
+    "source": "Kinoshita et al. (2023, Frontiers in Physiology)；Kassiano et al. (2023, JSCR)",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.85,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_arms_biceps_triceps",
+    "uri": "kb://sports-science/seed/tech_arms_biceps_triceps",
+    "topic": "手臂精修",
+    "title": "伸展位手臂訓練：過頭三頭與上斜二頭彎舉",
+    "keywords": ["二頭", "彎舉", "錘式", "三頭", "下壓", "臂屈伸", "長頭", "手臂", "curl", "tricep"],
+    "memory_triggers": ["wrist_pain"],
+    "recommendation": "針對跨肩關節的雙關節手臂肌群，過頭三頭肌伸展（手臂上舉拉長三頭長頭）在實證肌肥大成長上大幅超越中立位下壓；上斜椅啞鈴彎舉（肩膀後伸拉長二頭）則顯著提升肱二頭肌整體肥大，可搭牧師椅／錘式強化肱肌與前臂。",
+    "source": "Maeo et al. (2023, European Journal of Sport Science)；Kobayashi / Maeo et al. (2026, ECSS)",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.85,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "tech_core_bracing_rollout",
+    "uri": "kb://sports-science/seed/tech_core_bracing_rollout",
+    "topic": "核心訓練精修",
+    "title": "核心抗伸展與脊柱中立控制",
+    "keywords": ["核心", "腹肌", "健腹輪", "懸垂舉腿", "捲腹", "平板支撐", "塌腰", "plank", "ab wheel"],
+    "memory_triggers": ["lower_back"],
+    "recommendation": "抗伸展動作（如健腹輪與平板支撐）須先微收臀腹避免骨盆前傾塌腰、推出至核心能鎖定脊柱的最大可控位置；懸垂舉腿與負重捲腹需真正使骨盆向胸廓捲動，避免全靠髂腰肌代償擺動。",
+    "source": "McGill (2015, Low Back Disorders) 與 NSCA 核心抗伸展穩定原則",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.85,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "warmup_ramping_sets",
+    "uri": "kb://sports-science/seed/warmup_ramping_sets",
+    "topic": "暖身與漸進編排",
+    "title": "不預先力竭的 RAMP 主動與專項熱身原則",
+    "keywords": ["熱身", "暖身", "怎麼暖", "幾組熱身", "遞增", "ramping", "warmup"],
+    "memory_triggers": [],
+    "recommendation": "暖身先以簡短全身動態活動升高肌肉溫度（RAMP 原則），進入目標訓練動作後再安排數組次最大負荷的漸進預熱組提升神經募集與動作流暢度——注意熱身組絕不可做到疲勞或力竭，保留完整力量進工作組。",
+    "source": "McGowan et al. (2015, Sports Medicine)；Ribeiro et al. 專項暖身生理研究",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.80,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "hypertrophy_double_progression",
+    "uri": "kb://sports-science/seed/hypertrophy_double_progression",
+    "topic": "科學肌肥大與雙重漸進規則",
+    "title": "伸展張力、0.5–8 秒可控節奏、1–2 RIR 與長休息",
+    "keywords": ["雙重漸進", "加重", "幾下", "幾組", "肌肥大", "卡關", "沒進步", "節奏", "離心", "rir", "rpe"],
+    "memory_triggers": ["primary_goal"],
+    "recommendation": "機械張力與完整／伸展區間行程是肌肥大關鍵；單下動作在受控不反彈前提下約 0.5–8 秒皆同等有效（不用硬背固定秒數）。複合動作保持 1–2 RIR（避免長期每組力竭拖慢恢復）、搭配約 2–3 分鐘長組間休息並依雙重漸進達標再加重量。",
+    "source": "Schoenfeld (2010, 2015, 2016)；Wolf et al. (2023)；Zourdos et al. (2016)；Vieira et al. (2021)；Morán-Navarro et al. (2017)",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.90,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "safety_soreness_vs_pain",
+    "uri": "kb://sports-science/seed/safety_soreness_vs_pain",
+    "topic": "科學肌肥大與雙重漸進規則",
+    "title": "肌肉痠痛 (DOMS) vs 關節刺痛紅線與護腰原則",
+    "keywords": ["刺痛", "關節痛", "痠痛", "肌肉酸", "痛", "拉傷", "受傷", "安全", "belt", "腰帶"],
+    "memory_triggers": ["shoulder_pain", "wrist_pain", "knee_pain", "lower_back"],
+    "recommendation": "肌腹中段對稱性延遲痠脹（DOMS）屬正常疲勞適應；若痛點鎖在關節腔、骨突或肌腱附著點呈尖銳刺痛且負重加劇，必須立即停止該動作並調整動作或尋求醫療專業評估。大重量複合動作（約 ≥80–85% 1RM）可搭配重訓腰帶透過腹腔撐緊提高腹內壓護腰。",
+    "source": "Harman et al. (1989)；Kingma et al. (2006)；NSCA 力量與體能訓練實務指南",
+    "annotations": {
+      "audience": ["TRAINING_AGENT", "RECOVERY_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 1.0,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  },
+  {
+    "id": "diet_recovery_flexible",
+    "uri": "kb://sports-science/seed/diet_recovery_flexible",
+    "topic": "彈性飲食與恢復科學",
+    "title": "蛋白質 1.6–2.2g/kg、彈性外食與睡眠剝奪調整",
+    "keywords": ["蛋白質", "外食", "麥當勞", "速食", "爆卡", "睡不夠", "只睡", "失眠", "減量", "恢復"],
+    "memory_triggers": ["fast_food_habit", "sleep_pattern"],
+    "recommendation": "每日總蛋白建議約 1.6–2.2 g/kg（分配每日 4 餐約 0.4–0.55 g/kg/餐）；外食爆卡後不須極端節食，當日總能量與蛋白平衡最關鍵，下一餐選瘦肉蛋白與蔬菜即可。單晚睡眠 ≤6 小時或連續欠佳會顯著拉低體能與多關節复合動作力量，當日改採保留餘裕（RIR）或穩定固定器械避免硬衝極限。",
+    "source": "Morton et al. (2018, BJSM)；Schoenfeld & Aragon (2018, JISSN)；Aragon et al. (2017, ISSN Position Stand)；Craven et al. (2022, Sports Med)；Knowles et al. (2018)",
+    "annotations": {
+      "audience": ["DIET_AGENT", "RECOVERY_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.92,
+      "lastModified": "2026-12-04T00:00:00Z"
+    }
+  }
+]

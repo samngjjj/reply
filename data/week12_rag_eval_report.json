@@ -1,0 +1,152 @@
+{
+  "queriesEvaluated": 12,
+  "macroPrecision": 0.75,
+  "macroRecall": 0.9167,
+  "macroF1": 0.8056,
+  "perQuery": [
+    {
+      "query": "手腕好細做臥推成日折腕痛",
+      "expected": [
+        "gear_wrist_wraps",
+        "tech_bench_press"
+      ],
+      "retrieved": [
+        "gear_wrist_wraps",
+        "safety_soreness_vs_pain"
+      ],
+      "precision": 0.5,
+      "recall": 0.5,
+      "f1": 0.5
+    },
+    {
+      "query": "練背做划船前臂手先酸握不住槓鈴",
+      "expected": [
+        "gear_lifting_straps",
+        "tech_rows_cable_barbell"
+      ],
+      "retrieved": [
+        "gear_lifting_straps",
+        "tech_lat_pulldown_pullup"
+      ],
+      "precision": 0.5,
+      "recall": 0.5,
+      "f1": 0.5
+    },
+    {
+      "query": "上斜啞鈴臥推椅背幾度練上胸最好",
+      "expected": [
+        "tech_incline_chest_fly"
+      ],
+      "retrieved": [
+        "tech_incline_chest_fly"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "query": "側平舉肩胛平面 30 度同面拉外旋",
+      "expected": [
+        "tech_lateral_raise_face_pull"
+      ],
+      "retrieved": [
+        "tech_lateral_raise_face_pull"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "query": "傳統硬舉點樣 pull the slack out 避免圓背",
+      "expected": [
+        "tech_deadlift_slack"
+      ],
+      "retrieved": [
+        "tech_deadlift_slack",
+        "tech_rdl_hamstring"
+      ],
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1": 0.6667
+    },
+    {
+      "query": "羅馬尼亞硬舉 RDL 練腿後膕繩肌",
+      "expected": [
+        "tech_rdl_hamstring"
+      ],
+      "retrieved": [
+        "tech_rdl_hamstring",
+        "tech_deadlift_slack"
+      ],
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1": 0.6667
+    },
+    {
+      "query": "深蹲腳跟離地屁股眨眼要唔要穿舉重鞋護膝",
+      "expected": [
+        "tech_squat_mechanics"
+      ],
+      "retrieved": [
+        "tech_squat_mechanics"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "query": "保加利亞分腿蹲直立練腿定前傾練臀",
+      "expected": [
+        "tech_bulgarian_split_squat"
+      ],
+      "retrieved": [
+        "tech_bulgarian_split_squat",
+        "tech_squat_mechanics"
+      ],
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1": 0.6667
+    },
+    {
+      "query": "雙重漸進加重卡關 RIR 組間休息",
+      "expected": [
+        "hypertrophy_double_progression"
+      ],
+      "retrieved": [
+        "hypertrophy_double_progression"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "query": "尋晚只睡 5 個鐘唔夠瞓加上麥當勞外食爆卡蛋白質點補",
+      "expected": [
+        "diet_recovery_flexible"
+      ],
+      "retrieved": [
+        "diet_recovery_flexible",
+        "gear_lifting_straps"
+      ],
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1": 0.6667
+    },
+    {
+      "query": "今天台北天氣和股價多少",
+      "expected": [],
+      "retrieved": [],
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "query": "how is the weather in Taipei today",
+      "expected": [],
+      "retrieved": [],
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 {
-  "name": "holdon-coach",
+  "name": "reply",
   "version": "1.0.0",
+  "description": "Reply — Hands-Free AI Strength Coach (MCP + RAG Multi-Agent System)",
   "private": true,
   "type": "module",
   "engines": {

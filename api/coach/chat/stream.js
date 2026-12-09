@@ -1,8 +1,7 @@
 import {
   buildCoachSystemPrompt,
   formatGeminiHistory,
-  getGeminiKey,
-  openGeminiStream,
+  openCloudStreamWithFallback,
   readJsonBody,
   resolvePersona,
   setCors,
@@ -50,7 +49,7 @@ export default async function handler(req, res) {
 
   const statelessHistory = getStatelessRecentTurns(userId, 4);
   appendChatTurn(userId, 'user', msg, data.agentRole || 'SUPERVISOR_AGENT');
-  const orch = evaluateServerCoachOrchestration(userId, msg);
+  const orch = evaluateServerCoachOrchestration(userId, msg, data.agentRole || 'SUPERVISOR_AGENT');
   const lists = getStoreLists(userId);
   const isolatedContext = {
     ...(data.context || {}),
@@ -68,6 +67,9 @@ export default async function handler(req, res) {
     text: langKey === 'en' ? 'Understanding command...' : '理解指令中...',
   });
 
+  const ragTitles = orch.ragTitles || [];
+  const ragUris = orch.ragUris || [];
+  const degradationWarnings = [...(orch.degradationWarnings || [])];
   const mcpTelemetry = {
     protocol: 'MCP-JSONRPC-2.0',
     triggeredAgents: orch.semanticIntent.involvedAgents,
@@ -75,20 +77,8 @@ export default async function handler(req, res) {
     mcpToolsCalled: orch.mcpToolsCalled,
   };
 
-  writeSse(res, 'meta', {
-    traceId,
-    coachName,
-    outputLang: langKey,
-    lang: langKey,
-    semanticIntent: orch.semanticIntent,
-    mcpPrescription: orch.mcpPrescription,
-    jointFallback: orch.jointFallback,
-    mcpTelemetry,
-  });
-
   const tStart = Date.now();
-  const apiKey = getGeminiKey();
-  if (!apiKey || orch.jointFallback) {
+  if (data.forceLocal || orch.jointFallback) {
     const reply = buildDeterministicCoachReply(langKey, coachName, orch, msg);
     appendChatTurn(userId, 'assistant', reply, coachName);
     recordTelemetry(userId, {
@@ -99,6 +89,19 @@ export default async function handler(req, res) {
       mcp_tools_called: orch.mcpToolsCalled,
       e2e_latency_ms: Date.now() - tStart,
     });
+    writeSse(res, 'meta', {
+      traceId,
+      coachName,
+      outputLang: langKey,
+      lang: langKey,
+      llmBackend: 'deterministic:safety',
+      semanticIntent: orch.semanticIntent,
+      mcpPrescription: orch.mcpPrescription,
+      jointFallback: orch.jointFallback,
+      degradationWarnings,
+      mcpTelemetry,
+      collaborationMeta: { ragTitles, ragUris, degradationWarnings, effectiveLang: langKey, mcpTelemetry },
+    });
     writeSse(res, 'delta', { token: reply });
     writeSse(res, 'done', {
       success: true,
@@ -108,6 +111,10 @@ export default async function handler(req, res) {
       coachName,
       outputLang: langKey,
       lang: langKey,
+      llmBackend: 'deterministic:safety',
+      ragTitles,
+      ragUris,
+      degradationWarnings,
       semanticIntent: orch.semanticIntent,
       mcpPrescription: orch.mcpPrescription,
       jointFallback: orch.jointFallback,
@@ -122,20 +129,62 @@ export default async function handler(req, res) {
       coachName,
       isolatedContext,
       data.agentRole || 'SUPERVISOR_AGENT',
-      orch.mcpPrescription || data.mcpPrescription || null
+      orch.mcpPrescription || data.mcpPrescription || null,
+      orch.ragResults || []
     );
     const contents = [
       ...formatGeminiHistory(statelessHistory),
       { role: 'user', parts: [{ text: msg }] },
     ];
 
-    const { upstream, model } = await openGeminiStream({
+    const streamRes = await openCloudStreamWithFallback({
       systemInstruction,
       contents,
       temperature: 0.45,
     });
+    if (Array.isArray(streamRes.warnings) && streamRes.warnings.length > 0) {
+      degradationWarnings.push(...streamRes.warnings);
+    }
 
-    const reader = upstream.body.getReader();
+    writeSse(res, 'meta', {
+      traceId,
+      coachName,
+      outputLang: langKey,
+      lang: langKey,
+      llmBackend: streamRes.llmBackend,
+      semanticIntent: orch.semanticIntent,
+      mcpPrescription: orch.mcpPrescription,
+      jointFallback: orch.jointFallback,
+      degradationWarnings,
+      mcpTelemetry,
+      collaborationMeta: { ragTitles, ragUris, degradationWarnings, llmBackend: streamRes.llmBackend, effectiveLang: langKey, mcpTelemetry },
+    });
+
+    if (!streamRes.upstream) {
+      const fallbackReply = buildDeterministicCoachReply(langKey, coachName, orch, msg);
+      appendChatTurn(userId, 'assistant', fallbackReply, coachName);
+      writeSse(res, 'delta', { token: fallbackReply });
+      writeSse(res, 'done', {
+        success: true,
+        reply: fallbackReply,
+        fullText: fallbackReply,
+        traceId,
+        coachName,
+        outputLang: langKey,
+        lang: langKey,
+        llmBackend: streamRes.llmBackend,
+        ragTitles,
+        ragUris,
+        degradationWarnings,
+        semanticIntent: orch.semanticIntent,
+        mcpPrescription: orch.mcpPrescription,
+        jointFallback: orch.jointFallback,
+        mcpTelemetry,
+      });
+      return res.end();
+    }
+
+    const reader = streamRes.upstream.body.getReader();
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
     let fullReply = '';
@@ -153,8 +202,13 @@ export default async function handler(req, res) {
         if (!jsonStr || jsonStr === '[DONE]') continue;
         try {
           const parsed = JSON.parse(jsonStr);
-          const parts = parsed?.candidates?.[0]?.content?.parts || [];
-          const token = parts.map((p) => p.text || '').join('');
+          let token = '';
+          if (streamRes.kind === 'openai_sse') {
+            token = String(parsed?.choices?.[0]?.delta?.content || '');
+          } else {
+            const parts = parsed?.candidates?.[0]?.content?.parts || [];
+            token = parts.map((p) => p.text || '').join('');
+          }
           if (token) {
             fullReply += token;
             writeSse(res, 'delta', { token });
@@ -186,11 +240,15 @@ export default async function handler(req, res) {
       coachName,
       outputLang: langKey,
       lang: langKey,
+      llmBackend: streamRes.llmBackend,
+      ragTitles,
+      ragUris,
+      degradationWarnings,
       semanticIntent: orch.semanticIntent,
       mcpPrescription: orch.mcpPrescription,
       jointFallback: orch.jointFallback,
       mcpTelemetry,
-      model,
+      model: streamRes.model,
     });
     return res.end();
   } catch {
@@ -205,6 +263,10 @@ export default async function handler(req, res) {
       coachName,
       outputLang: langKey,
       lang: langKey,
+      llmBackend: 'deterministic:fallback',
+      ragTitles,
+      ragUris,
+      degradationWarnings,
       semanticIntent: orch.semanticIntent,
       mcpPrescription: orch.mcpPrescription,
       jointFallback: orch.jointFallback,

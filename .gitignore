@@ -3,3 +3,10 @@ node_modules/
 .env.local
 .env.*.local
 .vercel/
+*.db
+*.db-journal
+_tts_cache/
+__pycache__/
+*.pyc
+*.bak
+cloudflared.exe

@@ -1,11 +1,13 @@
 import crypto from 'node:crypto';
 import {
   buildCoachSystemPrompt,
+  callCloudLlmWithFallback,
   callGeminiGenerate,
   discoverFlashModels,
   extractJsonObject,
   formatGeminiHistory,
   getActiveModel,
+  getCloudProviderHealth,
   getGeminiKey,
   intentToAgentRouting,
   normalizeLang,
@@ -14,6 +16,7 @@ import {
   resolvePersona,
   setCors,
 } from './_lib/gemini.js';
+import { retrieveRagWithDiagnostics } from './_lib/rag.js';
 import {
   BIOMECHANICS_GLOBAL,
   GLOBAL_STORE,
@@ -483,7 +486,7 @@ async function handleCoachChat(req, res) {
 
   const statelessHistory = getStatelessRecentTurns(userId, 4);
   appendChatTurn(userId, 'user', msg, data.agentRole || 'SUPERVISOR_AGENT');
-  const orch = evaluateServerCoachOrchestration(userId, msg);
+  const orch = evaluateServerCoachOrchestration(userId, msg, data.agentRole || 'SUPERVISOR_AGENT');
   const lists = getStoreLists(userId);
   const isolatedContext = {
     ...(data.context || {}),
@@ -491,24 +494,28 @@ async function handleCoachChat(req, res) {
   };
 
   let reply = '';
-  if (getGeminiKey() && !data.forceLocal && !orch.jointFallback) {
-    try {
-      reply = await callGeminiGenerate({
-        systemInstruction: buildCoachSystemPrompt(
-          langKey,
-          coachName,
-          isolatedContext,
-          data.agentRole || 'SUPERVISOR_AGENT',
-          orch.mcpPrescription || data.mcpPrescription || null
-        ),
-        contents: [
-          ...formatGeminiHistory(statelessHistory),
-          { role: 'user', parts: [{ text: msg }] },
-        ],
-        temperature: 0.45,
-      });
-    } catch {
-      reply = '';
+  let llmBackend = 'deterministic:fallback';
+  const degradationWarnings = [...(orch.degradationWarnings || [])];
+  if (!data.forceLocal && !orch.jointFallback) {
+    const cloudOut = await callCloudLlmWithFallback({
+      systemInstruction: buildCoachSystemPrompt(
+        langKey,
+        coachName,
+        isolatedContext,
+        data.agentRole || 'SUPERVISOR_AGENT',
+        orch.mcpPrescription || data.mcpPrescription || null,
+        orch.ragResults || []
+      ),
+      contents: [
+        ...formatGeminiHistory(statelessHistory),
+        { role: 'user', parts: [{ text: msg }] },
+      ],
+      temperature: 0.45,
+    });
+    reply = cloudOut.reply || '';
+    llmBackend = cloudOut.llmBackend || llmBackend;
+    if (Array.isArray(cloudOut.warnings) && cloudOut.warnings.length > 0) {
+      degradationWarnings.push(...cloudOut.warnings);
     }
   }
   if (!reply) {
@@ -524,6 +531,8 @@ async function handleCoachChat(req, res) {
     mcp_tools_called: orch.mcpToolsCalled,
   });
 
+  const ragTitles = orch.ragTitles || [];
+  const ragUris = orch.ragUris || [];
   return res.status(200).json({
     success: true,
     traceId,
@@ -531,11 +540,22 @@ async function handleCoachChat(req, res) {
     coachName,
     outputLang: langKey,
     lang: langKey,
+    llmBackend,
     semanticIntent: orch.semanticIntent,
     mcpPrescription: orch.mcpPrescription,
     jointFallback: orch.jointFallback,
     system2Intervened: orch.system2Intervened,
     mcpToolsCalled: orch.mcpToolsCalled,
+    ragTitles,
+    ragUris,
+    degradationWarnings,
+    collaborationMeta: {
+      ragTitles,
+      ragUris,
+      degradationWarnings,
+      llmBackend,
+      effectiveLang: langKey,
+    },
   });
 }
 
@@ -835,12 +855,18 @@ export default async function handler(req, res) {
 
   if (pathname === '/api/health' || pathname === '/api/vision/health') {
     const apiKey = getGeminiKey();
+    const cloudHealth = getCloudProviderHealth();
     const payload = {
       ok: true,
       voiceReady: true,
       tts: 'edge-tts',
       geminiConfigured: Boolean(apiKey),
+      cloudProvidersConfigured: cloudHealth.configured,
+      cloudCooldowns: cloudHealth.cooldowns,
       model: getActiveModel(),
+      mcpProtocolVersion: '2025-03-26',
+      mcpCapabilities: ['tools', 'resources'],
+      ragScoring: 'jaccard_x_priority',
     };
     if (query.get('models') === '1' && apiKey) {
       payload.discoveredModels = await discoverFlashModels(apiKey);
@@ -858,12 +884,63 @@ export default async function handler(req, res) {
     return handleAdminRoutes(pathname, req, res);
   }
 
-  // 3. Server-Injected MCP JSON-RPC 2.0
+  // 3. Server-Injected MCP JSON-RPC 2.0 & Week 12 Resources / RAG
   if (pathname === '/mcp' || pathname === '/api/mcp/rpc') {
     const body = await readJsonBody(req);
     const auth = extractAuthenticatedUser(req);
-    const rpcRes = handleMcpJsonRpc(body, auth.userId || '');
+    const hdrRole = String(req.headers?.['x-agent-role'] || 'SUPERVISOR_AGENT');
+    const rpcRes = handleMcpJsonRpc(body, auth.userId || '', hdrRole);
+    if (rpcRes === null) return res.status(204).end();
     return res.status(200).json(rpcRes);
+  }
+  if (pathname === '/api/mcp/tools') {
+    const auth = extractAuthenticatedUser(req);
+    const role = String(query.get('agentRole') || req.headers?.['x-agent-role'] || 'SUPERVISOR_AGENT');
+    const rpcOut = handleMcpJsonRpc({ jsonrpc: '2.0', id: 'http-tools', method: 'tools/list', params: { agentRole: role } }, auth.userId || '', role);
+    return res.status(200).json({ success: true, ...(rpcOut?.result || {}) });
+  }
+  if (pathname === '/api/mcp/resources') {
+    const auth = extractAuthenticatedUser(req);
+    const role = String(query.get('agentRole') || req.headers?.['x-agent-role'] || 'SUPERVISOR_AGENT');
+    const rpcOut = handleMcpJsonRpc({ jsonrpc: '2.0', id: 'http-res-list', method: 'resources/list', params: { agentRole: role } }, auth.userId || '', role);
+    return res.status(200).json({ success: true, ...(rpcOut?.result || {}) });
+  }
+  if (pathname === '/api/mcp/resource') {
+    const auth = extractAuthenticatedUser(req);
+    const role = String(query.get('agentRole') || req.headers?.['x-agent-role'] || 'SUPERVISOR_AGENT');
+    const uri = String(query.get('uri') || '').trim();
+    const rpcOut = handleMcpJsonRpc({ jsonrpc: '2.0', id: 'http-res-read', method: 'resources/read', params: { uri, agentRole: role } }, auth.userId || '', role);
+    if (rpcOut?.error) {
+      const code = rpcOut.error.code;
+      const st = code === -32003 ? 403 : (code === -32601 ? 404 : 400);
+      return res.status(st).json({ success: false, error: rpcOut.error.message, code });
+    }
+    return res.status(200).json({ success: true, ...(rpcOut?.result || {}) });
+  }
+  if (pathname === '/api/rag/search') {
+    const auth = extractAuthenticatedUser(req);
+    const q = String(query.get('q') || '').trim();
+    const scope = String(query.get('scope') || 'both').trim();
+    const role = String(query.get('role') || query.get('agentRole') || 'SUPERVISOR_AGENT').trim();
+    const simBroken = ['1', 'true', 'yes'].includes(String(query.get('simulateBroken') || '').toLowerCase());
+    const mems = auth.userId ? getStoreLists(auth.userId).episodicMemory : [];
+    const diag = retrieveRagWithDiagnostics(q, {
+      topK: 4,
+      userId: auth.userId || '',
+      userMemories: mems,
+      scopeFilter: scope,
+      agentRole: role,
+      simulateBrokenBackend: simBroken,
+    });
+    return res.status(200).json({
+      success: true,
+      query: q,
+      userId: auth.userId || null,
+      results: diag.results,
+      warnings: diag.warnings,
+      sourcesQueried: diag.sourcesQueried,
+      scoringFormula: diag.scoringFormula,
+    });
   }
   if (pathname === '/api/mcp/exercises') {
     return res.status(200).json({ success: true, ...BIOMECHANICS_GLOBAL });

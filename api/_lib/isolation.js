@@ -1,4 +1,10 @@
 import crypto from 'node:crypto';
+import {
+  listMcpResources,
+  normalizeRoleForRag,
+  readMcpResource,
+  retrieveRagWithDiagnostics,
+} from './rag.js';
 
 const JWT_SECRET = (
   process.env.JWT_SECRET ||
@@ -380,11 +386,41 @@ export function buildBootstrapPayload(userId) {
   };
 }
 
-export function evaluateServerCoachOrchestration(userId, message) {
+export function evaluateServerCoachOrchestration(userId, message, agentRole = 'SUPERVISOR_AGENT') {
   const t = String(message || '').trim();
   const lists = getStoreLists(userId);
   const u = getOrInitUser(userId);
   const banned = new Set((lists.coachProfile.episodicExceptions || []).filter((e) => e.rule === 'ban').map((e) => e.exerciseId));
+  const normRole = normalizeRoleForRag(agentRole);
+
+  let ragDiag = { results: [], warnings: [], sourcesQueried: [] };
+  if (t.length >= 2) {
+    try {
+      ragDiag = retrieveRagWithDiagnostics(t, {
+        topK: 2,
+        userId,
+        userMemories: lists.episodicMemory || [],
+        scopeFilter: 'global',
+        agentRole: normRole,
+      });
+    } catch (err) {
+      ragDiag = {
+        results: [],
+        warnings: [{ code: 'RAG_DEGRADED', source: 'rag', message: `知識檢索暫時異常（${err.message}），已切換為確定性處方規則。` }],
+        sourcesQueried: [],
+      };
+    }
+  }
+  const ragResults = ragDiag.results || [];
+  const ragTitles = ragResults.map((r) => r.title).filter(Boolean);
+  const ragUris = ragResults.map((r) => r.uri).filter(Boolean);
+  const ragExtras = {
+    ragResults,
+    ragTitles,
+    ragUris,
+    degradationWarnings: ragDiag.warnings || [],
+  };
+  const ragToolTag = ragResults.length > 0 ? ['mcp_query_coach_rag'] : [];
 
   // 1. Refuse / Rest intent
   if (/(?:好攰|好累|唔練|不練|唔去|不去|休息一天|今日算了|skip|rest today)/i.test(t) && !/(?:點解|為什麼|\?|？)/.test(t)) {
@@ -393,7 +429,8 @@ export function evaluateServerCoachOrchestration(userId, message) {
       mcpPrescription: null,
       jointFallback: null,
       system2Intervened: false,
-      mcpToolsCalled: ['mcp_get_holistic_readiness'],
+      mcpToolsCalled: ['mcp_get_holistic_readiness', ...ragToolTag],
+      ...ragExtras,
     };
   }
 
@@ -448,7 +485,8 @@ export function evaluateServerCoachOrchestration(userId, message) {
       mcpPrescription: null,
       jointFallback,
       system2Intervened: true,
-      mcpToolsCalled: ['mcp_execute_joint_fallback', 'mcp_commit_episodic_memory', 'mcp_update_workout_plan'],
+      mcpToolsCalled: ['mcp_execute_joint_fallback', 'mcp_commit_episodic_memory', 'mcp_update_workout_plan', ...ragToolTag],
+      ...ragExtras,
     };
   }
 
@@ -491,7 +529,8 @@ export function evaluateServerCoachOrchestration(userId, message) {
       mcpPrescription: rx,
       jointFallback: null,
       system2Intervened: false,
-      mcpToolsCalled: ['mcp_get_holistic_readiness', 'mcp_compute_double_progression', 'mcp_update_workout_plan'],
+      mcpToolsCalled: ['mcp_get_holistic_readiness', 'mcp_compute_double_progression', 'mcp_update_workout_plan', ...ragToolTag],
+      ...ragExtras,
     };
   }
 
@@ -500,7 +539,8 @@ export function evaluateServerCoachOrchestration(userId, message) {
     mcpPrescription: null,
     jointFallback: null,
     system2Intervened: false,
-    mcpToolsCalled: [],
+    mcpToolsCalled: [...ragToolTag],
+    ...ragExtras,
   };
 }
 
@@ -528,34 +568,142 @@ export function buildDeterministicCoachReply(langKey, coachName, orch, userMessa
 }
 
 // Server-Injected MCP JSON-RPC 2.0 Registry (ZERO userId in inputSchema!)
+const ROLE_TOOL_ALLOWLIST = {
+  SUPERVISOR_AGENT: new Set([
+    'mcp_get_holistic_readiness',
+    'mcp_compute_double_progression',
+    'mcp_execute_joint_fallback',
+    'mcp_commit_episodic_memory',
+    'mcp_query_nutrition_status',
+    'mcp_query_coach_rag',
+    'mcp_update_workout_plan',
+    'mcp_log_meal',
+  ]),
+  TRAINING_AGENT: new Set([
+    'mcp_get_holistic_readiness',
+    'mcp_compute_double_progression',
+    'mcp_execute_joint_fallback',
+    'mcp_commit_episodic_memory',
+    'mcp_query_coach_rag',
+    'mcp_update_workout_plan',
+  ]),
+  DIET_AGENT: new Set([
+    'mcp_query_nutrition_status',
+    'mcp_commit_episodic_memory',
+    'mcp_query_coach_rag',
+    'mcp_log_meal',
+  ]),
+  RECOVERY_AGENT: new Set([
+    'mcp_get_holistic_readiness',
+    'mcp_commit_episodic_memory',
+    'mcp_query_coach_rag',
+  ]),
+};
+
 const MCP_TOOLS_SCHEMA = [
   { name: 'mcp_get_holistic_readiness', description: 'Read holistic readiness for current session user', inputSchema: { type: 'object', properties: { targetMuscleGroup: { type: 'string' } }, required: [] } },
   { name: 'mcp_compute_double_progression', description: 'Compute 8-12 double progression for current session user', inputSchema: { type: 'object', properties: { exerciseId: { type: 'string' } }, required: ['exerciseId'] } },
   { name: 'mcp_execute_joint_fallback', description: 'Execute Two-Tier joint safety fallback for current session user', inputSchema: { type: 'object', properties: { exerciseId: { type: 'string' }, painLevel: { type: 'number' }, jointName: { type: 'string' } }, required: ['exerciseId'] } },
   { name: 'mcp_commit_episodic_memory', description: 'Commit user-isolated episodic exception rule', inputSchema: { type: 'object', properties: { exceptionRule: { type: 'object' } }, required: ['exceptionRule'] } },
+  { name: 'mcp_query_nutrition_status', description: 'Evaluate isolated daily macro status and allergy restrictions', inputSchema: { type: 'object', properties: { consumedCalories: { type: 'number' }, targetCalories: { type: 'number' } }, required: [] } },
+  { name: 'mcp_query_coach_rag', description: 'Retrieve source-verified sports science & gear guidance with Jaccard x priority ranking', inputSchema: { type: 'object', properties: { query: { type: 'string' }, topK: { type: 'integer' }, simulateBrokenBackend: { type: 'boolean' } }, required: ['query'] } },
   { name: 'mcp_update_workout_plan', description: 'Persist workout prescription under current session user', inputSchema: { type: 'object', properties: { exerciseId: { type: 'string' }, weightKg: { type: 'number' }, sets: { type: 'number' } }, required: ['exerciseId'] } },
+  { name: 'mcp_log_meal', description: 'Persist structured meal entry under current session user', inputSchema: { type: 'object', properties: { mealName: { type: 'string' }, calories: { type: 'number' }, protein: { type: 'number' } }, required: ['mealName'] } },
 ];
 
-export function handleMcpJsonRpc(body, sessionUserId) {
+export function handleMcpJsonRpc(body, sessionUserId, defaultRole = 'SUPERVISOR_AGENT') {
   const id = body?.id ?? null;
   const method = body?.method || '';
+  const params = body?.params || {};
+  const role = normalizeRoleForRag(params.agentRole || defaultRole || 'SUPERVISOR_AGENT');
+  const allowed = ROLE_TOOL_ALLOWLIST[role] || ROLE_TOOL_ALLOWLIST.SUPERVISOR_AGENT;
+
+  if (method === 'initialize') {
+    return {
+      jsonrpc: '2.0',
+      id,
+      result: {
+        protocolVersion: '2025-03-26',
+        capabilities: {
+          tools: { listChanged: true },
+          resources: { subscribe: false, listChanged: true },
+        },
+        serverInfo: { name: 'reply-coach-mcp', version: '1.2.0' },
+        agentRole: role,
+      },
+    };
+  }
+  if (method === 'notifications/initialized') {
+    return null;
+  }
   if (method === 'tools/list') {
-    return { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS_SCHEMA } };
+    return {
+      jsonrpc: '2.0',
+      id,
+      result: {
+        tools: MCP_TOOLS_SCHEMA.filter((t) => allowed.has(t.name)),
+        agentRole: role,
+      },
+    };
+  }
+  if (method === 'resources/list') {
+    const mems = sessionUserId ? getStoreLists(sessionUserId).episodicMemory : [];
+    const resources = listMcpResources(sessionUserId || '', role, mems);
+    return { jsonrpc: '2.0', id, result: { resources, agentRole: role } };
+  }
+  if (method === 'resources/read') {
+    const uri = String(params.uri || '').trim();
+    const mems = sessionUserId ? getStoreLists(sessionUserId).episodicMemory : [];
+    try {
+      const contentObj = readMcpResource(uri, sessionUserId || '', role, mems);
+      return { jsonrpc: '2.0', id, result: { contents: [contentObj], agentRole: role } };
+    } catch (err) {
+      return { jsonrpc: '2.0', id, error: { code: err.rpcCode || -32000, message: err.message } };
+    }
   }
   if (method === 'tools/call') {
     if (!sessionUserId) {
       return { jsonrpc: '2.0', id, error: { code: -32001, message: 'UNAUTHORIZED_MCP_SESSION' } };
     }
-    const args = { ...(body?.params?.arguments || {}) };
+    const args = { ...(params.arguments || {}) };
     if ((args.userId && args.userId !== sessionUserId) || (args.user_id && args.user_id !== sessionUserId)) {
       return { jsonrpc: '2.0', id, error: { code: -32003, message: 'FORBIDDEN_SCOPE: Cross-user MCP call blocked' } };
     }
     delete args.userId;
     delete args.user_id;
-    const toolName = body?.params?.name;
+    const toolName = params.name;
+    if (!toolName || !MCP_TOOLS_SCHEMA.some((t) => t.name === toolName)) {
+      return { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown MCP tool: ${toolName}` } };
+    }
+    if (!allowed.has(toolName)) {
+      return { jsonrpc: '2.0', id, error: { code: -32003, message: `FORBIDDEN_SCOPE: role '${role}' cannot invoke '${toolName}'` } };
+    }
     if (toolName === 'mcp_commit_episodic_memory' && args.exceptionRule) {
       const profile = commitEpisodicException(sessionUserId, args.exceptionRule);
       return { jsonrpc: '2.0', id, result: { structuredContent: { success: true, profile } } };
+    }
+    if (toolName === 'mcp_query_coach_rag') {
+      const mems = getStoreLists(sessionUserId).episodicMemory || [];
+      const diag = retrieveRagWithDiagnostics(String(args.query || ''), {
+        topK: Number(args.topK || 3),
+        userId: sessionUserId,
+        userMemories: mems,
+        scopeFilter: 'both',
+        agentRole: role,
+        simulateBrokenBackend: Boolean(args.simulateBrokenBackend),
+      });
+      const sc = {
+        success: true,
+        userId: sessionUserId,
+        agentRole: role,
+        query: args.query,
+        results: diag.results,
+        titles: diag.results.map((h) => h.title).filter(Boolean),
+        uris: diag.results.map((h) => h.uri).filter(Boolean),
+        warnings: diag.warnings,
+        sourcesQueried: diag.sourcesQueried,
+      };
+      return { jsonrpc: '2.0', id, result: { structuredContent: sc } };
     }
     return { jsonrpc: '2.0', id, result: { structuredContent: { success: true, userId: sessionUserId, readinessFactor: 0.95 } } };
   }

@@ -61,6 +61,47 @@ export function getGeminiKey() {
   return (process.env.GEMINI_API_KEY || '').trim();
 }
 
+export function getCloudflareConfig() {
+  const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const apiToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  const model = (process.env.CLOUDFLARE_LLM_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast').trim();
+  if (!accountId || !apiToken) return null;
+  return { accountId, apiToken, model };
+}
+
+const _CLOUD_QUOTA_COOLDOWN = globalThis.__REPLY_CLOUD_COOLDOWN__ || (globalThis.__REPLY_CLOUD_COOLDOWN__ = new Map());
+
+function isProviderCoolingDown(name) {
+  const rec = _CLOUD_QUOTA_COOLDOWN.get(name);
+  if (!rec) return false;
+  if (rec.until > Date.now()) return true;
+  _CLOUD_QUOTA_COOLDOWN.delete(name);
+  return false;
+}
+
+function markProviderCooldown(name, seconds, reason) {
+  _CLOUD_QUOTA_COOLDOWN.set(name, {
+    until: Date.now() + Math.max(5, seconds) * 1000,
+    reason: String(reason || '').slice(0, 180),
+  });
+}
+
+export function getCloudProviderHealth() {
+  const configured = [];
+  if (getCloudflareConfig()) configured.push('cloudflare');
+  if (getGeminiKey()) configured.push('gemini');
+  const cooldowns = {};
+  const now = Date.now();
+  for (const [k, v] of _CLOUD_QUOTA_COOLDOWN.entries()) {
+    if (v.until > now) {
+      cooldowns[k] = { remainingSeconds: Math.round((v.until - now) / 100) / 10, reason: v.reason };
+    } else {
+      _CLOUD_QUOTA_COOLDOWN.delete(k);
+    }
+  }
+  return { configured, cooldowns };
+}
+
 export function getGeminiModel() {
   return (process.env.GEMINI_MODEL || 'gemini-3.8-flash').trim();
 }
@@ -293,7 +334,7 @@ export function intentToAgentRouting(semantic) {
   };
 }
 
-export function buildCoachSystemPrompt(langKey, coachName, context = {}, agentRole = 'SUPERVISOR_AGENT', mcpPrescription = null) {
+export function buildCoachSystemPrompt(langKey, coachName, context = {}, agentRole = 'SUPERVISOR_AGENT', mcpPrescription = null, ragResults = []) {
   const langInstruction =
     langKey === 'en'
       ? 'Respond in concise, natural, encouraging American English like a real strength coach beside the rack.'
@@ -317,12 +358,20 @@ export function buildCoachSystemPrompt(langKey, coachName, context = {}, agentRo
     ? `Safety/prescription guidance to respect verbatim: ${JSON.stringify(mcpPrescription)}`
     : '';
 
+  const ragLine = Array.isArray(ragResults) && ragResults.length > 0
+    ? `Verified sports-science references (cite facts naturally, never read kb:// URIs aloud): ${ragResults
+        .slice(0, 2)
+        .map((r) => `[${r.uri || r.id || 'kb'}] ${r.title}: ${String(r.recommendation || '').slice(0, 90)}`)
+        .join(' ; ')}`
+    : '';
+
   return [
     `You are ${coachName}, a real human personal strength and nutrition coach inside Reply (role: ${agentRole}).`,
     langInstruction,
-    'Rules: Keep answers tight (2 to 4 short sentences), actionable, and natural for voice playback. Never mention AI, models, algorithms, coefficients, prompts, APIs, or MCP, and never use generic customer-service filler phrases.',
+    'Rules: Keep answers tight (2 to 4 short sentences), actionable, and natural for voice playback. Never mention AI, models, algorithms, coefficients, prompts, APIs, kb:// URIs, or MCP, and never use generic customer-service filler phrases.',
     workoutLine,
     rxLine,
+    ragLine,
   ]
     .filter(Boolean)
     .join('\n');
@@ -484,4 +533,121 @@ export async function openGeminiStream({ contents, systemInstruction, temperatur
     throw lastError;
   }
   throw lastError;
+}
+
+function geminiHistoryToOpenAiMessages(systemInstruction, contents) {
+  const msgs = [];
+  if (systemInstruction) msgs.push({ role: 'system', content: systemInstruction });
+  for (const c of contents || []) {
+    const role = c.role === 'model' ? 'assistant' : 'user';
+    const text = (c.parts || []).map((p) => p.text || '').join('');
+    if (text) msgs.push({ role, content: text });
+  }
+  return msgs;
+}
+
+export async function callCloudLlmWithFallback({ contents, systemInstruction, temperature = 0.45 }) {
+  const warnings = [];
+  const cf = getCloudflareConfig();
+  if (cf) {
+    if (isProviderCoolingDown('cloudflare')) {
+      warnings.push({ code: 'CLOUD_QUOTA_COOLDOWN', source: 'cloud:cloudflare', message: 'Cloudflare Workers AI 額度冷卻中，已自動切換備援模型。' });
+    } else {
+      try {
+        const resp = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cf.accountId}/ai/v1/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cf.apiToken}` },
+          body: JSON.stringify({
+            model: cf.model,
+            messages: geminiHistoryToOpenAiMessages(systemInstruction, contents),
+            temperature,
+            max_tokens: 180,
+          }),
+        });
+        if (resp.ok) {
+          const data = await resp.json().catch(() => ({}));
+          const text = String(data?.choices?.[0]?.message?.content || '').trim();
+          if (text) return { reply: text, llmBackend: 'cloud:cloudflare', model: cf.model, warnings };
+        } else {
+          const isQ = resp.status === 429 || resp.status === 402;
+          markProviderCooldown('cloudflare', isQ ? 300 : 60, `HTTP ${resp.status}`);
+          warnings.push({
+            code: isQ ? 'CLOUD_QUOTA_FALLBACK' : 'CLOUD_ERROR_FALLBACK',
+            source: 'cloud:cloudflare',
+            message: isQ ? 'Cloudflare Workers AI 額度已達上限，已自動切換備援模型。' : 'Cloudflare Workers AI 暫時無回應，已自動切換備援模型。',
+          });
+        }
+      } catch (err) {
+        markProviderCooldown('cloudflare', 60, err.message);
+        warnings.push({ code: 'CLOUD_ERROR_FALLBACK', source: 'cloud:cloudflare', message: 'Cloudflare Workers AI 連線逾時，已自動切換備援模型。' });
+      }
+    }
+  }
+
+  if (getGeminiKey() && !isProviderCoolingDown('gemini')) {
+    try {
+      const reply = await callGeminiGenerate({ contents, systemInstruction, temperature });
+      if (reply) return { reply, llmBackend: 'cloud:gemini', model: getActiveModel(), warnings };
+    } catch (err) {
+      const msg = String(err?.message || '');
+      const isQ = /429|quota|resource_exhausted/i.test(msg);
+      markProviderCooldown('gemini', isQ ? 300 : 60, msg);
+      warnings.push({
+        code: isQ ? 'CLOUD_QUOTA_FALLBACK' : 'CLOUD_ERROR_FALLBACK',
+        source: 'cloud:gemini',
+        message: isQ ? 'Gemini 雲端額度已達上限，已自動降級為確定性安全教練回覆。' : 'Gemini 雲端暫時無法連線，已自動降級為確定性安全教練回覆。',
+      });
+    }
+  }
+  return { reply: '', llmBackend: 'deterministic:fallback', model: 'deterministic', warnings };
+}
+
+export async function openCloudStreamWithFallback({ contents, systemInstruction, temperature = 0.45 }) {
+  const warnings = [];
+  const cf = getCloudflareConfig();
+  if (cf && !isProviderCoolingDown('cloudflare')) {
+    try {
+      const upstream = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cf.accountId}/ai/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cf.apiToken}` },
+        body: JSON.stringify({
+          model: cf.model,
+          messages: geminiHistoryToOpenAiMessages(systemInstruction, contents),
+          temperature,
+          max_tokens: 180,
+          stream: true,
+        }),
+      });
+      if (upstream.ok && upstream.body) {
+        return { upstream, kind: 'openai_sse', model: cf.model, llmBackend: 'cloud:cloudflare', warnings };
+      }
+      const isQ = upstream.status === 429 || upstream.status === 402;
+      markProviderCooldown('cloudflare', isQ ? 300 : 60, `HTTP ${upstream.status}`);
+      warnings.push({
+        code: isQ ? 'CLOUD_QUOTA_FALLBACK' : 'CLOUD_ERROR_FALLBACK',
+        source: 'cloud:cloudflare',
+        message: isQ ? 'Cloudflare Workers AI 額度已達上限，已自動切換備援模型。' : 'Cloudflare Workers AI 暫時無回應，已自動切換備援模型。',
+      });
+    } catch (err) {
+      markProviderCooldown('cloudflare', 60, err.message);
+      warnings.push({ code: 'CLOUD_ERROR_FALLBACK', source: 'cloud:cloudflare', message: 'Cloudflare Workers AI 連線逾時，已自動切換備援模型。' });
+    }
+  }
+
+  if (getGeminiKey() && !isProviderCoolingDown('gemini')) {
+    try {
+      const { upstream, model } = await openGeminiStream({ contents, systemInstruction, temperature });
+      return { upstream, kind: 'gemini_sse', model, llmBackend: 'cloud:gemini', warnings };
+    } catch (err) {
+      const msg = String(err?.message || '');
+      const isQ = /429|quota|resource_exhausted/i.test(msg);
+      markProviderCooldown('gemini', isQ ? 300 : 60, msg);
+      warnings.push({
+        code: isQ ? 'CLOUD_QUOTA_FALLBACK' : 'CLOUD_ERROR_FALLBACK',
+        source: 'cloud:gemini',
+        message: isQ ? 'Gemini 雲端額度已達上限，已自動降級為確定性安全教練回覆。' : 'Gemini 雲端暫時無法連線，已自動降級為確定性安全教練回覆。',
+      });
+    }
+  }
+  return { upstream: null, kind: 'deterministic', model: 'deterministic', llmBackend: 'deterministic:fallback', warnings };
 }

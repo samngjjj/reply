@@ -5,7 +5,8 @@
   "cleanUrls": true,
   "functions": {
     "api/**/*.js": {
-      "maxDuration": 30
+      "maxDuration": 30,
+      "includeFiles": "data/rag_knowledge/**"
     }
   },
   "rewrites": [
@@ -26,6 +27,7 @@
     { "source": "/api/recovery/(.*)", "destination": "/api/gateway" },
     { "source": "/api/memory/(.*)", "destination": "/api/gateway" },
     { "source": "/api/mcp/(.*)", "destination": "/api/gateway" },
+    { "source": "/api/rag/(.*)", "destination": "/api/gateway" },
     { "source": "/api/telemetry/(.*)", "destination": "/api/gateway" }
   ]
 }

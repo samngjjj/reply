@@ -25801,6 +25801,11 @@ const HoldOnAiCoach = {
                 if (needSpecialists && Array.isArray(collabMeta.ragTitles) && collabMeta.ragTitles.length > 0) {
                   this.addThinkingStep(traceIdx, 'supervisor', '科學依據', `比對文獻與護具原則：${collabMeta.ragTitles.slice(0, 2).join('、')}`);
                 }
+                const degWarnings = streamMeta.degradationWarnings || collabMeta.degradationWarnings || [];
+                if (Array.isArray(degWarnings) && degWarnings.length > 0) {
+                  const degText = degWarnings.map(w => (w && w.message) ? w.message : String(w)).filter(Boolean).join('；');
+                  if (degText) this.addThinkingStep(traceIdx, 'recovery', '系統提示', degText);
+                }
               },
               (token) => {
                 this.appendStreamToken(traceIdx, token);
@@ -25823,6 +25828,11 @@ const HoldOnAiCoach = {
               }
               if (Array.isArray(meta.ragTitles) && meta.ragTitles.length > 0) {
                 this.addThinkingStep(traceIdx, 'supervisor', '科學依據', `比對文獻與護具原則：${meta.ragTitles.slice(0, 2).join('、')}`);
+              }
+              const degWarnings = fbRes.degradationWarnings || meta.degradationWarnings || [];
+              if (Array.isArray(degWarnings) && degWarnings.length > 0) {
+                const degText = degWarnings.map(w => (w && w.message) ? w.message : String(w)).filter(Boolean).join('；');
+                if (degText) this.addThinkingStep(traceIdx, 'recovery', '系統提示', degText);
               }
               return fbRes;
             });
