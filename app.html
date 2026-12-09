@@ -3518,11 +3518,12 @@
       opacity: 1;
     }
     #floating-ai-orb-root[data-state="IDLE"] .floating-orb-hit {
-      opacity: 0.66;
+      opacity: 0.94;
     }
     #floating-ai-orb-root[data-state="IDLE"] .floating-orb-hit:hover,
     #floating-ai-orb-root[data-state="IDLE"] .floating-orb-hit:focus-visible {
-      opacity: 0.94;
+      opacity: 1;
+      transform: scale(1.06);
     }
     #floating-ai-orb-root[data-docked="true"] .floating-orb-hit {
       transform: scale(0.76);
@@ -3530,212 +3531,44 @@
       cursor: pointer;
     }
 
-    /* Dynamic Acoustic Wave Rings (AnalyserNode driven via JS transforms) */
-    .orb-wave-ring {
+    /* Holographic 3D Particle-Mesh Backing & Overflow-Free Canvas */
+    .orb-backdrop-glow {
       position: absolute;
       inset: 0;
       border-radius: 50%;
       pointer-events: none;
-      opacity: 0;
-      transform: scale(1);
-      border: 1.5px solid rgba(16, 185, 129, 0.65);
-      transition: opacity 160ms ease, border-color 220ms ease;
-      will-change: transform, opacity;
+      background: radial-gradient(circle, rgba(6, 11, 28, 0.82) 0%, rgba(11, 18, 44, 0.44) 56%, transparent 74%);
+      box-shadow: 0 8px 26px rgba(14, 165, 233, 0.22);
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms ease, opacity 220ms ease;
     }
-    #floating-ai-orb-root[data-state="SPEAKING"] .orb-wave-ring {
-      border-color: var(--orb-persona-glow);
+    body[data-theme="light"] .orb-backdrop-glow {
+      background: radial-gradient(circle, rgba(7, 12, 32, 0.92) 0%, rgba(11, 18, 44, 0.56) 54%, transparent 74%);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
     }
-
-    /* Outer Glass Shell */
-    .orb-glass-shell {
-      position: relative;
-      width: 54px;
-      height: 54px;
-      border-radius: 50%;
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.22), rgba(15, 23, 42, 0.86) 72%);
-      border: 1px solid rgba(255, 255, 255, 0.24);
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55), inset 0 1px 2px rgba(255, 255, 255, 0.35);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      transition: border-color 240ms ease, box-shadow 240ms ease;
+    #floating-ai-orb-root[data-state="LISTENING"] .orb-backdrop-glow {
+      transform: scale(1.12);
+      box-shadow: 0 0 28px rgba(56, 232, 255, 0.34);
     }
-    #floating-ai-orb-root[data-state="LISTENING"] .orb-glass-shell {
-      border-color: rgba(52, 211, 153, 0.72);
-      box-shadow: 0 0 24px rgba(16, 185, 129, 0.48), inset 0 1px 3px rgba(255, 255, 255, 0.45);
+    #floating-ai-orb-root[data-state="SINGLE_THINKING"] .orb-backdrop-glow {
+      box-shadow: 0 0 26px rgba(59, 130, 246, 0.34);
     }
-    #floating-ai-orb-root[data-state="SINGLE_THINKING"] .orb-glass-shell {
-      border-color: rgba(96, 165, 250, 0.75);
-      box-shadow: 0 0 22px rgba(59, 130, 246, 0.5), inset 0 0 10px rgba(96, 165, 250, 0.35);
+    #floating-ai-orb-root[data-state="MULTI_AI_SYNC"] .orb-backdrop-glow {
+      transform: scale(1.16);
+      box-shadow: 0 0 32px rgba(56, 232, 255, 0.3), 0 0 32px rgba(168, 85, 247, 0.36);
     }
-    #floating-ai-orb-root[data-state="MULTI_AI_SYNC"] .orb-glass-shell {
-      border-color: rgba(192, 132, 252, 0.65);
-      box-shadow: 0 0 26px rgba(59, 130, 246, 0.38), 0 0 24px rgba(168, 85, 247, 0.35), inset 0 1px 3px rgba(255, 255, 255, 0.4);
+    #floating-ai-orb-root[data-state="SPEAKING"] .orb-backdrop-glow {
+      transform: scale(1.1);
+      box-shadow: 0 0 30px rgba(56, 232, 255, 0.32), 0 0 26px rgba(168, 85, 247, 0.3);
     }
-    #floating-ai-orb-root[data-state="SPEAKING"] .orb-glass-shell {
-      border-color: var(--orb-persona-primary);
-      box-shadow: 0 0 26px var(--orb-persona-glow), inset 0 1px 3px rgba(255, 255, 255, 0.45);
-    }
-
-    .orb-ambient-halo {
+    .orb-particle-canvas {
       position: absolute;
-      inset: 4px;
-      border-radius: 50%;
-      background: radial-gradient(circle, rgba(59, 130, 246, 0.32), transparent 72%);
-      opacity: 0.7;
+      left: 50%;
+      top: 50%;
+      width: 96px;
+      height: 96px;
+      transform: translate3d(-50%, -50%, 0);
       pointer-events: none;
-    }
-
-    /* Single Luminous Core (IDLE / LISTENING / SINGLE_THINKING / SPEAKING) */
-    .orb-single-core {
-      position: relative;
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #ffffff;
-      background: radial-gradient(circle at 35% 30%, #93c5fd, #3b82f6 58%, #1e3a8a);
-      box-shadow: 0 0 14px rgba(59, 130, 246, 0.55);
-      transition: opacity 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1), background 260ms ease, box-shadow 260ms ease;
-      will-change: transform, opacity;
-    }
-    .orb-core-inner {
-      position: absolute;
-      inset: 5px;
-      border-radius: 50%;
-      background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.65), transparent 65%);
-      pointer-events: none;
-    }
-    .orb-mic-glyph {
-      position: relative;
-      z-index: 2;
-      transition: opacity 180ms ease, transform 180ms ease;
-    }
-
-    /* State 1: IDLE - Calm slow breathing */
-    #floating-ai-orb-root[data-state="IDLE"] .orb-single-core {
-      animation: orbIdleBreathe 3.6s ease-in-out infinite;
-    }
-    @keyframes orbIdleBreathe {
-      0%, 100% { transform: scale(0.92); opacity: 0.82; }
-      50% { transform: scale(1.04); opacity: 1; }
-    }
-
-    /* State 2: LISTENING - Live Mic Acoustic Core */
-    #floating-ai-orb-root[data-state="LISTENING"] .orb-single-core {
-      background: radial-gradient(circle at 35% 30%, #a7f3d0, #10b981 55%, #047857);
-      box-shadow: 0 0 20px rgba(16, 185, 129, 0.85);
-    }
-
-    /* State 3: SINGLE_THINKING - Condensed High-Frequency Nucleus (No Spinner) */
-    #floating-ai-orb-root[data-state="SINGLE_THINKING"] .orb-single-core {
-      background: radial-gradient(circle at 40% 35%, #e0f2fe, #38bdf8 48%, #2563eb);
-      box-shadow: 0 0 18px rgba(56, 189, 248, 0.95), 0 0 32px rgba(59, 130, 246, 0.65);
-      animation: orbCondensedPulse 0.42s ease-in-out infinite alternate;
-    }
-    #floating-ai-orb-root[data-state="SINGLE_THINKING"] .orb-mic-glyph {
-      opacity: 0;
-      transform: scale(0.4);
-    }
-    @keyframes orbCondensedPulse {
-      from { transform: scale(0.54); opacity: 0.78; }
-      to { transform: scale(0.76); opacity: 1; }
-    }
-
-    /* State 4: MULTI_AI_SYNC - Split Dual Colored Orbs Orbiting & Alternating */
-    #floating-ai-orb-root[data-state="MULTI_AI_SYNC"] .orb-single-core {
-      opacity: 0;
-      transform: scale(0.25);
-    }
-    .orb-dual-stage {
-      position: absolute;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      opacity: 0;
-      transform: scale(0.6);
-      pointer-events: none;
-      transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    #floating-ai-orb-root[data-state="MULTI_AI_SYNC"] .orb-dual-stage {
-      opacity: 1;
-      transform: scale(1);
-    }
-    .orb-dual-node {
-      position: absolute;
-      width: 17px;
-      height: 17px;
-      border-radius: 50%;
-      will-change: transform, opacity;
-    }
-    .orb-node-a {
-      background: radial-gradient(circle at 32% 30%, #dbeafe, #3b82f6 62%, #1d4ed8);
-      box-shadow: 0 0 14px rgba(59, 130, 246, 0.95);
-      animation: dualOrbOrbitA 1.5s linear infinite;
-    }
-    .orb-node-b {
-      background: radial-gradient(circle at 32% 30%, #f3e8ff, #a855f7 62%, #7e22ce);
-      box-shadow: 0 0 14px rgba(168, 85, 247, 0.95);
-      animation: dualOrbOrbitB 1.5s linear infinite;
-    }
-    #floating-ai-orb-root.is-nutrition-sync .orb-node-b {
-      background: radial-gradient(circle at 32% 30%, #d1fae5, #10b981 62%, #047857);
-      box-shadow: 0 0 14px rgba(16, 185, 129, 0.95);
-    }
-    @keyframes dualOrbOrbitA {
-      0%   { transform: translate3d(11px, 0px, 0) scale(1.12); opacity: 1; }
-      25%  { transform: translate3d(0px, 11px, 0) scale(0.84); opacity: 0.58; }
-      50%  { transform: translate3d(-11px, 0px, 0) scale(0.92); opacity: 0.72; }
-      75%  { transform: translate3d(0px, -11px, 0) scale(1.15); opacity: 1; }
-      100% { transform: translate3d(11px, 0px, 0) scale(1.12); opacity: 1; }
-    }
-    @keyframes dualOrbOrbitB {
-      0%   { transform: translate3d(-11px, 0px, 0) scale(0.84); opacity: 0.58; }
-      25%  { transform: translate3d(0px, -11px, 0) scale(1.14); opacity: 1; }
-      50%  { transform: translate3d(11px, 0px, 0) scale(1.1); opacity: 0.96; }
-      75%  { transform: translate3d(0px, 11px, 0) scale(0.82); opacity: 0.54; }
-      100% { transform: translate3d(-11px, 0px, 0) scale(0.84); opacity: 0.58; }
-    }
-    #floating-ai-orb-root.is-merging .orb-node-a,
-    #floating-ai-orb-root.is-merging .orb-node-b {
-      animation: none !important;
-      transform: translate3d(0px, 0px, 0) scale(0.45) !important;
-      opacity: 0 !important;
-      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
-    }
-
-    /* Merge Flash Burst */
-    .orb-fusion-flash {
-      position: absolute;
-      inset: -4px;
-      border-radius: 50%;
-      pointer-events: none;
-      opacity: 0;
-      transform: scale(0.35);
-      background: radial-gradient(circle, rgba(255, 255, 255, 0.96) 0%, rgba(125, 211, 252, 0.75) 42%, rgba(168, 85, 247, 0) 75%);
-    }
-    #floating-ai-orb-root.is-merging .orb-fusion-flash {
-      animation: orbFusionFlash 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-    @keyframes orbFusionFlash {
-      0%   { opacity: 0.2; transform: scale(0.35); }
-      35%  { opacity: 1; transform: scale(1.18); }
-      100% { opacity: 0; transform: scale(1.55); }
-    }
-
-    /* State 5: SPEAKING - Coach Persona Color + TTS Volume Pulse */
-    #floating-ai-orb-root[data-state="SPEAKING"] .orb-single-core {
-      background: radial-gradient(circle at 35% 30%, var(--orb-persona-tint), var(--orb-persona-primary) 55%, var(--orb-persona-secondary));
-      box-shadow: 0 0 22px var(--orb-persona-glow);
-    }
-    #floating-ai-orb-root[data-state="SPEAKING"] .orb-mic-glyph {
-      opacity: 0.95;
+      will-change: transform;
     }
 
     /* Side Status Capsule (Inward Facing, Hidden in IDLE & When Docked) */
@@ -4122,14 +3955,9 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      #floating-ai-orb-root[data-state="IDLE"] .orb-single-core,
-      #floating-ai-orb-root[data-state="SINGLE_THINKING"] .orb-single-core,
-      .orb-node-a,
-      .orb-node-b {
-        animation-play-state: paused !important;
-      }
       #floating-ai-orb-root,
       .floating-orb-hit,
+      .orb-backdrop-glow,
       .coach-bottom-sheet-panel {
         transition-duration: 90ms !important;
       }
@@ -10488,25 +10316,8 @@
       <span id="floating-ai-orb-capsule-text" class="orb-capsule-text"></span>
     </button>
     <div id="floating-ai-orb-hit" class="floating-orb-hit" role="button" tabindex="0" aria-label="AI 語音教練光球：短按打開對話或靜音，長按對講，拖動移動" oncontextmenu="return false;">
-      <span class="orb-wave-ring ring-1" aria-hidden="true"></span>
-      <span class="orb-wave-ring ring-2" aria-hidden="true"></span>
-      <span class="orb-wave-ring ring-3" aria-hidden="true"></span>
-      <div class="orb-glass-shell">
-        <div class="orb-ambient-halo" aria-hidden="true"></div>
-        <div class="orb-single-core" aria-hidden="true">
-          <div class="orb-core-inner"></div>
-          <svg class="orb-mic-glyph" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-            <line x1="12" y1="19" x2="12" y2="22"/>
-          </svg>
-        </div>
-        <div class="orb-dual-stage" aria-hidden="true">
-          <span class="orb-dual-node orb-node-a"></span>
-          <span class="orb-dual-node orb-node-b"></span>
-        </div>
-        <div class="orb-fusion-flash" aria-hidden="true"></div>
-      </div>
+      <div class="orb-backdrop-glow" aria-hidden="true"></div>
+      <canvas id="floating-ai-orb-canvas" class="orb-particle-canvas" width="192" height="192" aria-hidden="true"></canvas>
     </div>
   </div>
 </div>
@@ -26802,9 +26613,11 @@ const FloatingAIOrb = {
     if (this.capsuleTextEl) this.capsuleTextEl.textContent = '';
     if (this.capsuleEl) this.capsuleEl.classList.remove('visible');
     if (this.rootEl) {
-      this.rootEl.setAttribute('data-orb-state', 'IDLE');
+      this.rootEl.setAttribute('data-state', 'IDLE');
       this.updateEdgePosition(false);
     }
+    this._targetAudioLevel = 0;
+    this._mergeBurst = 0;
   },
 
   init() {
@@ -26814,10 +26627,10 @@ const FloatingAIOrb = {
     this.hitEl = document.getElementById('floating-ai-orb-hit');
     this.capsuleEl = document.getElementById('floating-ai-orb-capsule');
     this.capsuleTextEl = document.getElementById('floating-ai-orb-capsule-text');
-    this.coreEl = this.rootEl ? this.rootEl.querySelector('.orb-single-core') : null;
-    this.ringEls = this.rootEl ? Array.from(this.rootEl.querySelectorAll('.orb-wave-ring')) : [];
+    this.canvasEl = document.getElementById('floating-ai-orb-canvas');
     if (!this.rootEl || !this.hitEl) return;
 
+    this.initOrbRenderer();
     this.syncPersona();
     this.updateEdgePosition(false);
 
@@ -26846,16 +26659,20 @@ const FloatingAIOrb = {
     }
 
     window.addEventListener('resize', () => this.repositionOnResize());
+    document.addEventListener('visibilitychange', () => this._syncRenderLoop());
 
     // Automatically hide orb while fullscreen onboarding is active
     const obModal = document.getElementById('onboarding-modal');
     if (obModal) {
       const syncOb = () => {
         this.rootEl.classList.toggle('is-hidden-for-onboarding', obModal.classList.contains('active'));
+        this._syncRenderLoop();
       };
       syncOb();
       const obs = new MutationObserver(syncOb);
       obs.observe(obModal, { attributes: true, attributeFilter: ['class'] });
+    } else {
+      this._syncRenderLoop();
     }
   },
 
@@ -27165,41 +26982,294 @@ const FloatingAIOrb = {
     }
   },
 
-  setAudioLevel(level) {
-    const lvl = Math.max(0, Math.min(1, Number(level) || 0));
-    if (this.state === 'LISTENING') {
-      if (this.coreEl) {
-        this.coreEl.style.transform = `scale(${(0.96 + lvl * 0.22).toFixed(3)})`;
+  initOrbRenderer() {
+    if (!this.canvasEl) return;
+    const ctx = this.canvasEl.getContext('2d');
+    if (!ctx) return;
+
+    const cssSize = 96;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const pxSize = Math.round(cssSize * dpr);
+    this.canvasEl.width = pxSize;
+    this.canvasEl.height = pxSize;
+
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+    const buildSphere = (count) => {
+      const pts = new Array(count);
+      for (let i = 0; i < count; i++) {
+        const y = 1 - (i / (count - 1)) * 2;
+        const r = Math.sqrt(Math.max(0, 1 - y * y));
+        const theta = goldenAngle * i;
+        const x = Math.cos(theta) * r;
+        const z = Math.sin(theta) * r;
+        const phi = Math.acos(Math.max(-1, Math.min(1, y)));
+        pts[i] = { x, y, z, theta, phi, seed: (i * 0.61803398875) % 1 };
       }
-      this.ringEls.forEach((ring, idx) => {
-        const baseScale = 1.05 + idx * 0.14;
-        const boost = 0.34 + idx * 0.26;
-        const s = baseScale + lvl * boost;
-        const op = Math.max(0.14, (0.42 - idx * 0.1) + lvl * (0.48 - idx * 0.1));
-        ring.style.transform = `scale(${s.toFixed(3)})`;
-        ring.style.opacity = op.toFixed(3);
-      });
-    } else if (this.state === 'SPEAKING') {
-      if (this.coreEl) {
-        this.coreEl.style.transform = `scale(${(0.96 + lvl * 0.2).toFixed(3)})`;
+      return pts;
+    };
+
+    this._orbRender = {
+      ctx,
+      cssSize,
+      dpr,
+      innerPts: buildSphere(760),
+      outerPts: buildSphere(520),
+      sparkPts: buildSphere(96),
+      time: 0,
+      lastTs: 0,
+      rafId: 0,
+      cur: {
+        coreScale: 1.0,
+        coreWave: 0.014,
+        outerAlpha: 0.0,
+        outerRadius: 1.04,
+        outerWave: 0.02,
+        auraSpread: 0.0,
+        rotSpeed: 0.44,
+        audio: 0.0,
+      },
+    };
+    this._targetAudioLevel = 0;
+    this._mergeBurst = 0;
+    this._reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this._renderOrbFrame(0);
+  },
+
+  _syncRenderLoop() {
+    const st = this._orbRender;
+    if (!st) return;
+    const hidden = document.hidden || (this.rootEl && this.rootEl.classList.contains('is-hidden-for-onboarding'));
+    if (hidden || this._reducedMotion) {
+      if (st.rafId) {
+        cancelAnimationFrame(st.rafId);
+        st.rafId = 0;
       }
-      this.ringEls.forEach((ring, idx) => {
-        if (idx > 1) {
-          ring.style.opacity = '0';
+      if (!hidden && this._reducedMotion) this._renderOrbFrame(0);
+      return;
+    }
+    if (!st.rafId) {
+      st.lastTs = performance.now();
+      const tick = (now) => {
+        if (document.hidden || (this.rootEl && this.rootEl.classList.contains('is-hidden-for-onboarding'))) {
+          st.rafId = 0;
           return;
         }
-        const s = (1.06 + idx * 0.14) + lvl * (0.28 + idx * 0.18);
-        const op = Math.max(0.12, (0.34 - idx * 0.12) + lvl * 0.42);
-        ring.style.transform = `scale(${s.toFixed(3)})`;
-        ring.style.opacity = op.toFixed(3);
-      });
-    } else {
-      if (this.coreEl) this.coreEl.style.transform = '';
-      this.ringEls.forEach((ring) => {
-        ring.style.transform = 'scale(1)';
-        ring.style.opacity = '0';
-      });
+        const dt = Math.min(0.05, Math.max(0.001, (now - st.lastTs) / 1000));
+        st.lastTs = now;
+        this._renderOrbFrame(dt);
+        st.rafId = requestAnimationFrame(tick);
+      };
+      st.rafId = requestAnimationFrame(tick);
     }
+  },
+
+  _renderOrbFrame(dt) {
+    const st = this._orbRender;
+    if (!st) return;
+    const { ctx, cssSize, dpr, innerPts, outerPts, sparkPts, cur } = st;
+
+    const targetAudio = this._targetAudioLevel || 0;
+    const state = this.state || 'IDLE';
+    const isNut = Boolean(this.rootEl && this.rootEl.classList.contains('is-nutrition-sync'));
+
+    let tgt = { coreScale: 1.0, coreWave: 0.014, outerAlpha: 0.0, outerRadius: 1.04, outerWave: 0.02, auraSpread: 0.0, rotSpeed: 0.44 };
+    if (state === 'LISTENING') {
+      tgt = { coreScale: 0.89 + targetAudio * 0.07, coreWave: 0.12 + targetAudio * 0.14, outerAlpha: 0.88, outerRadius: 1.28 + targetAudio * 0.16, outerWave: 0.22 + targetAudio * 0.18, auraSpread: 0.08 + targetAudio * 0.12, rotSpeed: 0.72 + targetAudio * 0.45 };
+    } else if (state === 'SINGLE_THINKING') {
+      tgt = { coreScale: 0.87, coreWave: 0.14, outerAlpha: 0.78, outerRadius: 1.24, outerWave: 0.20, auraSpread: 0.18, rotSpeed: 1.25 };
+    } else if (state === 'MULTI_AI_SYNC') {
+      tgt = { coreScale: 0.84, coreWave: 0.16, outerAlpha: 0.96, outerRadius: 1.36, outerWave: 0.30, auraSpread: 0.46, rotSpeed: 1.65 };
+    } else if (state === 'SPEAKING') {
+      const voicePulse = targetAudio > 0.02 ? targetAudio : (0.28 + 0.18 * Math.sin(st.time * 6.2));
+      tgt = { coreScale: 0.88 + voicePulse * 0.08, coreWave: 0.13 + voicePulse * 0.12, outerAlpha: 0.92, outerRadius: 1.30 + voicePulse * 0.14, outerWave: 0.25 + voicePulse * 0.18, auraSpread: 0.36 + voicePulse * 0.24, rotSpeed: 1.15 };
+    }
+
+    const lerpRate = dt > 0 ? Math.min(1, dt * 7.5) : 1;
+    cur.coreScale += (tgt.coreScale - cur.coreScale) * lerpRate;
+    cur.coreWave += (tgt.coreWave - cur.coreWave) * lerpRate;
+    cur.outerAlpha += (tgt.outerAlpha - cur.outerAlpha) * lerpRate;
+    cur.outerRadius += (tgt.outerRadius - cur.outerRadius) * lerpRate;
+    cur.outerWave += (tgt.outerWave - cur.outerWave) * lerpRate;
+    cur.auraSpread += (tgt.auraSpread - cur.auraSpread) * lerpRate;
+    cur.rotSpeed += (tgt.rotSpeed - cur.rotSpeed) * lerpRate;
+    cur.audio += (targetAudio - cur.audio) * lerpRate;
+
+    if (this._mergeBurst > 0.005) {
+      this._mergeBurst *= dt > 0 ? Math.pow(0.06, dt) : 0.7;
+    } else {
+      this._mergeBurst = 0;
+    }
+    const burst = this._mergeBurst;
+
+    st.time += dt * (0.85 + cur.rotSpeed * 0.65);
+    const t = st.time;
+    const rotY = t * 0.68;
+    const rotX = 0.28 + Math.sin(t * 0.45) * 0.14;
+    const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+    const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssSize, cssSize);
+
+    const cx = cssSize * 0.5;
+    const cy = cssSize * 0.5;
+    const baseR = 21.5;
+    const fov = 2.75;
+
+    // Subtle internal holographic volumetric core glow
+    const breath = 1 + Math.sin(t * 1.8) * 0.024 + burst * 0.16;
+    const coreGlowR = baseR * (1.28 + cur.auraSpread * 0.32 + burst * 0.35);
+    const radGrad = ctx.createRadialGradient(cx - 4, cy + 4, 2, cx, cy, coreGlowR);
+    radGrad.addColorStop(0, `rgba(56, 189, 248, ${(0.22 + burst * 0.35).toFixed(3)})`);
+    radGrad.addColorStop(0.55, `rgba(59, 130, 246, ${(0.18 + cur.outerAlpha * 0.08).toFixed(3)})`);
+    radGrad.addColorStop(0.85, `rgba(147, 51, 234, ${(0.10 + cur.outerAlpha * 0.08).toFixed(3)})`);
+    radGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = radGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, coreGlowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'lighter';
+
+    const drawDotColor = (nx, ny, alpha, isSecondaryStream) => {
+      // Color DNA: electric cyan (#38e8ff) bottom-left -> royal blue (#3476ff) -> electric violet (#a848ff) top-right
+      const u = Math.max(0, Math.min(1, (nx * 0.62 - ny * 0.46 + 1) * 0.5));
+      let r, g, b;
+      if (isNut && isSecondaryStream) {
+        r = Math.round(28 + u * 24);
+        g = Math.round(235 - u * 30);
+        b = Math.round(240 - u * 75);
+      } else if (u < 0.5) {
+        const k = u * 2;
+        r = Math.round(48 + k * (56 - 48));
+        g = Math.round(236 + k * (128 - 236));
+        b = Math.round(255);
+      } else {
+        const k = (u - 0.5) * 2;
+        r = Math.round(56 + k * (182 - 56));
+        g = Math.round(128 + k * (76 - 128));
+        b = Math.round(255);
+      }
+      if (burst > 0.05) {
+        r = Math.min(255, Math.round(r + (240 - r) * burst * 0.55));
+        g = Math.min(255, Math.round(g + (250 - g) * burst * 0.55));
+      }
+      ctx.fillStyle = `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
+    };
+
+    // 1. Inner Fibonacci Particle-Mesh Core
+    const cWave = cur.coreWave;
+    const cScale = cur.coreScale * breath;
+    for (let i = 0; i < innerPts.length; i++) {
+      const p = innerPts[i];
+      const disp = 1 + cWave * (
+        0.55 * Math.sin(p.theta * 3 + t * 2.1 + p.phi * 2) +
+        0.45 * Math.cos(p.phi * 4 - t * 1.7 + p.theta * 2)
+      );
+      const px = p.x * disp * cScale;
+      const py = p.y * disp * cScale;
+      const pz = p.z * disp * cScale;
+
+      // Rotate Y then X
+      const rx = px * cosY - pz * sinY;
+      const rz1 = px * sinY + pz * cosY;
+      const ry = py * cosX - rz1 * sinX;
+      const rz = py * sinX + rz1 * cosX;
+
+      if (rz < -0.58) continue;
+      const scaleProj = fov / (fov - rz);
+      const sx = cx + rx * baseR * scaleProj;
+      const sy = cy + ry * baseR * scaleProj;
+
+      const depthAlpha = Math.max(0.16, Math.min(1, (rz + 0.72) * 0.75));
+      const fresnel = Math.pow(Math.max(0, 1 - Math.abs(rz)), 1.42);
+      const alpha = Math.min(0.98, depthAlpha * (0.36 + fresnel * 0.78));
+      const dotR = (0.44 + fresnel * 0.44) * (scaleProj * 0.86);
+
+      drawDotColor(rx, ry, alpha, false);
+      ctx.beginPath();
+      ctx.arc(sx, sy, dotR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Outer Organic Wave Membrane (LISTENING / SINGLE_THINKING) & Flowing Nebula Shell (MULTI_AI_SYNC / SPEAKING)
+    if (cur.outerAlpha > 0.02) {
+      const oAlphaBase = cur.outerAlpha;
+      const oRad = cur.outerRadius * (1 + burst * 0.25);
+      const oWave = cur.outerWave;
+      const spread = cur.auraSpread;
+
+      for (let i = 0; i < outerPts.length; i++) {
+        const p = outerPts[i];
+        const waveA = Math.sin(p.theta * 3 - t * 2.4 + p.phi * 2.5);
+        const waveB = Math.cos(p.phi * 4 + t * 1.9 - p.theta * 2);
+        const swirl = spread * Math.sin(p.seed * 19 + t * 2.8);
+        const rad = oRad + oWave * (0.58 * waveA + 0.42 * waveB) + swirl * 0.42;
+
+        const swirlAngle = spread * 0.55 * Math.sin(p.phi * 2 + t * 1.8);
+        const px0 = p.x * rad;
+        const pz0 = p.z * rad;
+        const px = px0 * Math.cos(swirlAngle) - pz0 * Math.sin(swirlAngle);
+        const pz = px0 * Math.sin(swirlAngle) + pz0 * Math.cos(swirlAngle);
+        const py = p.y * rad;
+
+        const rx = px * cosY - pz * sinY;
+        const rz1 = px * sinY + pz * cosY;
+        const ry = py * cosX - rz1 * sinX;
+        const rz = py * sinX + rz1 * cosX;
+
+        if (rz < -0.75) continue;
+        const scaleProj = fov / (fov - rz * 0.72);
+        const sx = cx + rx * baseR * scaleProj;
+        const sy = cy + ry * baseR * scaleProj;
+
+        const normZ = Math.max(-1, Math.min(1, rz / Math.max(0.8, rad)));
+        const fresnel = Math.pow(Math.max(0, 1 - Math.abs(normZ)), 1.15);
+        const alpha = Math.min(0.95, oAlphaBase * (0.24 + fresnel * 0.68) * ((rz + 1.1) * 0.55));
+        if (alpha <= 0.02) continue;
+
+        const dotR = (0.38 + fresnel * 0.36) * (scaleProj * 0.84);
+        drawDotColor(rx, ry, alpha, i % 2 === 1);
+        ctx.beginPath();
+        ctx.arc(sx, sy, dotR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 3. Turbulent Nebula Wisps (active during MULTI_AI_SYNC / SPEAKING / Merge Burst)
+    if (cur.auraSpread > 0.1 || burst > 0.05) {
+      const sparkAlpha = Math.min(1, cur.auraSpread * 1.55 + burst * 0.9);
+      for (let i = 0; i < sparkPts.length; i++) {
+        const p = sparkPts[i];
+        const life = (t * (0.55 + p.seed * 0.6) + p.seed * 6.28) % (Math.PI * 2);
+        const rPulse = 1.06 + (0.22 + cur.auraSpread * 0.55 + burst * 0.38) * (0.5 + 0.5 * Math.sin(life));
+        const px = p.x * rPulse + 0.12 * Math.sin(t * 3.1 + p.theta * 2);
+        const py = p.y * rPulse + 0.12 * Math.cos(t * 2.7 + p.phi * 2);
+        const pz = p.z * rPulse;
+
+        const rx = px * cosY - pz * sinY;
+        const rz1 = px * sinY + pz * cosY;
+        const ry = py * cosX - rz1 * sinX;
+        const rz = py * sinX + rz1 * cosX;
+
+        const scaleProj = fov / (fov - rz * 0.6);
+        const sx = cx + rx * baseR * scaleProj;
+        const sy = cy + ry * baseR * scaleProj;
+        const a = Math.min(0.85, sparkAlpha * (0.35 + 0.65 * Math.sin(life * 0.5)));
+        if (a <= 0.03) continue;
+
+        drawDotColor(rx, ry, a, i % 2 === 1);
+        ctx.beginPath();
+        ctx.arc(sx, sy, 0.55 + p.seed * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  },
+
+  setAudioLevel(level) {
+    const lvl = Math.max(0, Math.min(1, Number(level) || 0));
+    this._targetAudioLevel = (this.state === 'LISTENING' || this.state === 'SPEAKING') ? lvl : 0;
   },
 
   clearSseSyncTimers() {
@@ -27249,6 +27319,7 @@ const FloatingAIOrb = {
       return;
     }
     this._lastSyncMergeMs = now;
+    this._mergeBurst = 1.0;
     this.rootEl.classList.add('is-merging');
     setTimeout(() => {
       if (this.rootEl) this.rootEl.classList.remove('is-merging');
@@ -27316,6 +27387,11 @@ const FloatingAIOrb = {
     }
     if (typeof useVoiceOrbStore !== 'undefined') {
       useVoiceOrbStore.getState().setOrbState(targetState, opts);
+    }
+    if (this._reducedMotion) {
+      this._renderOrbFrame(0);
+    } else {
+      this._syncRenderLoop();
     }
   }
 };
