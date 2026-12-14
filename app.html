@@ -24211,14 +24211,28 @@ const JevIntentRouter = {
       : ((window.location && /^https?:$/i.test(window.location.protocol)) ? '' : 'http://localhost:3000');
     const wState = (typeof HoldOnMcpTools !== 'undefined') ? HoldOnMcpTools.get_workout_state() : { inWorkout: false };
     const savedRoutines = (typeof userRoutines !== 'undefined' && Array.isArray(userRoutines))
-      ? userRoutines.map(r => ({ name: r.name }))
+      ? userRoutines.map((r, idx) => ({ day: idx + 1, name: r.name, exercises: (r.exercises || []).map(e => e.id) }))
       : [];
+    const uProf = (typeof currentActiveUser !== 'undefined' && currentActiveUser) ? currentActiveUser : {};
+    const nutSum = (typeof HoldOnMcpTools !== 'undefined' && typeof HoldOnMcpTools.get_nutrition_summary === 'function')
+      ? HoldOnMcpTools.get_nutrition_summary()
+      : null;
+    const nutTargetP = nutSum?.macros?.protein?.target ?? 140;
+    const nutConsumedP = nutSum?.macros?.protein?.consumed ?? 0;
+    const storeGear = (typeof HoldOnStoreEngine !== 'undefined' && Array.isArray(HoldOnStoreEngine.GEAR_ITEMS))
+      ? HoldOnStoreEngine.GEAR_ITEMS.map(g => ({ id: g.id, name: g.name, joint: g.joint, price: g.price }))
+      : [];
+    const outLangPref = (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.normalizeLang === 'function')
+      ? HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang)
+      : 'zh';
     const pendingAction = activePending
       ? {
           type: activePending.type,
           title: activePending.title || activePending.payload?.routineName || '',
           routineId: activePending.payload?.routineId || null,
-          routineName: activePending.payload?.routineName || activePending.title || ''
+          routineName: activePending.payload?.routineName || activePending.title || '',
+          options: Array.isArray(activePending.payload?.options) ? activePending.payload.options.map(o => o.foodName) : null,
+          gearId: activePending.payload?.gearId || null
         }
       : null;
 
@@ -24233,7 +24247,30 @@ const JevIntentRouter = {
         body: JSON.stringify({
           message: text,
           history: cleanHist,
-          context: { workout: wState, savedRoutines, pendingAction }
+          context: {
+            workout: wState,
+            savedRoutines,
+            pendingAction,
+            outputLang: outLangPref,
+            user: {
+              gender: uProf.gender || 'male',
+              weight: uProf.weight || 70,
+              height: uProf.height || 175,
+              age: uProf.age || 25,
+              goal: uProf.goal || 'muscle',
+              experience: uProf.experience || 'intermediate',
+              dietRestrictions: Array.isArray(uProf.dietRestrictions) ? uProf.dietRestrictions : []
+            },
+            nutrition: nutSum ? {
+              consumedCalories: nutSum.consumedCalories,
+              targetCalories: nutSum.targetCalories,
+              remainingCalories: nutSum.remainingCalories,
+              proteinConsumed: nutConsumedP,
+              proteinTarget: nutTargetP,
+              proteinGap: Math.max(0, nutTargetP - nutConsumedP)
+            } : null,
+            storeGear
+          }
         })
       });
       if (res.ok) {
@@ -24247,6 +24284,9 @@ const JevIntentRouter = {
             involvedAgents: Array.isArray(data.involvedAgents) ? data.involvedAgents : ['recovery'],
             flags: Array.isArray(data.flags) ? data.flags : [],
             targetFocus: data.targetFocus || null,
+            actionParams: (data.actionParams && typeof data.actionParams === 'object' && !Array.isArray(data.actionParams)) ? data.actionParams : null,
+            coachReply: (typeof data.coachReply === 'string' && data.coachReply.trim()) ? data.coachReply.trim() : null,
+            routerSource: data.routerSource || (data.llmRouted ? 'llm' : 'fallback'),
             workoutAction: (data.workoutAction && typeof data.workoutAction === 'object') ? data.workoutAction : null
           };
         }
@@ -25681,21 +25721,21 @@ const HoldOnAiCoach = {
       let agentResult = null;
       const activePendingNow = this.getActivePendingAction();
       if ((routing.intent === 'CONFIRM_START_WORKOUT' || routing.intent === 'CONFIRM_PENDING_ACTION') && activePendingNow) {
-        agentResult = this.confirmPendingAction(text, false);
+        agentResult = this.confirmPendingAction(text, false, null, routing);
       } else if (routing.intent === 'RECOMMEND_ROUTINE') {
         agentResult = this.executeRecommendRoutineWorkflow(text, routing, memCtx, traceIdx);
       } else if (routing.intent === 'FINISH_WORKOUT') {
-        agentResult = this.executeFinishWorkoutWorkflow(text);
+        agentResult = this.executeFinishWorkoutWorkflow(text, routing);
       } else if (routing.intent === 'NUTRITION_RECOMMEND_MEAL') {
-        agentResult = this.executeNutritionRecommendWorkflow(text, memCtx);
+        agentResult = this.executeNutritionRecommendWorkflow(text, routing, memCtx);
       } else if (routing.intent === 'RECOVERY_DELOAD_PLAN') {
-        agentResult = this.executeRecoveryDeloadWorkflow(text);
+        agentResult = this.executeRecoveryDeloadWorkflow(text, routing);
       } else if (routing.intent === 'UPDATE_PROFILE_GOAL') {
-        agentResult = this.executeProfileUpdateProposalWorkflow(text);
+        agentResult = this.executeProfileUpdateProposalWorkflow(text, routing);
       } else if (routing.intent === 'CUSTOMIZE_ROUTINE') {
-        agentResult = this.executeCustomizeRoutineWorkflow(text);
+        agentResult = this.executeCustomizeRoutineWorkflow(text, routing);
       } else if (routing.intent === 'STORE_GEAR_RECOMMEND') {
-        agentResult = this.executeStoreGearWorkflow(text);
+        agentResult = this.executeStoreGearWorkflow(text, routing);
       } else {
         if (activePendingNow && (routing.intent === 'SKIP_OR_REST' || /(?:唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel)/i.test(text))) {
           this.clearPendingAction();
@@ -26196,7 +26236,7 @@ const HoldOnAiCoach = {
     return { gapP, remainCal, sum, options: [optA, optB] };
   },
 
-  executeFinishWorkoutWorkflow(userInput = '') {
+  executeFinishWorkoutWorkflow(userInput = '', routing = {}) {
     if (!currentWorkout) {
       return {
         agent: 'TrainingAgent',
@@ -26216,7 +26256,7 @@ const HoldOnAiCoach = {
       });
     });
     const mealData = this.buildRecommendedMealOptions();
-    const isYue = /(?:嘅|唔|咗|啲|操完|收工|依家)/.test(userInput || '') || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
+    const isYue = /(?:嘅|唔|咗|啲|操完|收工|依家|搞掂|埋單)/.test(userInput || '') || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
 
     this.setPendingAction({
       type: 'FINISH_WORKOUT_AND_NUTRITION',
@@ -26243,9 +26283,12 @@ const HoldOnAiCoach = {
       </div>
     `;
 
-    const reply = isYue
-      ? `辛苦晒！你今日完成咗 ${completedSets} 組（總訓練量 ${Math.round(totalVol)} kg），蛋白質仲差 ${mealData.gapP} 克。要唔要幫你即刻存檔收工，順便切去飲食頁推薦今晚補蛋白方案？`
-      : `辛苦了！今天共完成 ${completedSets} 組（累積負重 ${Math.round(totalVol)} kg），今日蛋白質還差 ${mealData.gapP} 克。要幫你立刻存檔結束訓練，並推薦今晚補蛋白方案嗎？`;
+    const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
+    const reply = llmReply
+      ? `${llmReply}（今日完成 ${completedSets} 組 · ${Math.round(totalVol)} kg，蛋白質仲差 ${mealData.gapP}g）`
+      : (isYue
+        ? `辛苦晒！你今日完成咗 ${completedSets} 組（總訓練量 ${Math.round(totalVol)} kg），蛋白質仲差 ${mealData.gapP} 克。要唔要幫你即刻存檔收工，順便切去飲食頁推薦今晚補蛋白方案？`
+        : `辛苦了！今天共完成 ${completedSets} 組（累積負重 ${Math.round(totalVol)} kg），今日蛋白質還差 ${mealData.gapP} 克。要幫你立刻存檔結束訓練，並推薦今晚補蛋白方案嗎？`);
 
     return {
       agent: 'TrainingAgent',
@@ -26254,33 +26297,52 @@ const HoldOnAiCoach = {
       mcpAction: `已完成 ${completedSets} 組 · 等待確認存檔與補蛋白方案`,
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: '識別為訓練結束收工並銜接訓後營養需求' },
+        { roleKey: 'router', agentLabel: '需求解析', text: `識別為訓練結束收工並銜接訓後營養需求（${routing.routerSource === 'llm' ? '語意規劃' : '快速解析'}）` },
         { roleKey: 'training', agentLabel: '訓練顧問', text: `統計完成 ${completedSets} 組（${Math.round(totalVol)} kg）` },
         { roleKey: 'nutrition', agentLabel: '營養顧問', text: `盤點今日蛋白質缺口尚餘 ${mealData.gapP}g` }
       ]
     };
   },
 
-  executeNutritionRecommendWorkflow(userInput = '', memCtx = null) {
+  executeNutritionRecommendWorkflow(userInput = '', routing = {}, memCtx = null) {
     if (typeof switchTab === 'function') switchTab('nutrition');
     if (typeof HoldOnNutritionEngine !== 'undefined') HoldOnNutritionEngine.renderNutritionPage();
 
     const mealData = this.buildRecommendedMealOptions(memCtx);
-    const [optA, optB] = mealData.options;
-    const isYue = /(?:嘅|唔|咗|啲|仲差|食咩|落樓下)/.test(userInput || '') || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
+    const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
+    const llmRawOpts = Array.isArray(ap.options) ? ap.options : [];
+    const validLlmOpts = llmRawOpts
+      .filter(o => o && typeof o === 'object' && String(o.foodName || '').trim())
+      .slice(0, 2)
+      .map((o, idx) => ({
+        label: String(o.label || (idx === 0 ? '方案 A' : '方案 B')).trim(),
+        foodName: String(o.foodName).trim(),
+        calories: Math.max(50, Math.min(2000, Math.round(Number(o.calories) || 380))),
+        protein: Math.max(0, Math.min(200, Math.round(Number(o.protein) || 30))),
+        carbs: Math.max(0, Math.min(300, Math.round(Number(o.carbs) || 30))),
+        fat: Math.max(0, Math.min(120, Math.round(Number(o.fat) || 10))),
+        mealType: String(ap.mealType || o.mealType || 'dinner')
+      }));
+
+    const finalOptions = validLlmOpts.length >= 2
+      ? validLlmOpts
+      : (validLlmOpts.length === 1 ? [validLlmOpts[0], mealData.options[1]] : mealData.options);
+    const [optA, optB] = finalOptions;
+    const isYue = /(?:嘅|唔|咗|啲|仲差|食咩|落樓下|茶餐廳)/.test(userInput || '') || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
 
     this.setPendingAction({
       type: 'LOG_RECOMMENDED_MEAL',
       title: `記帳 ${optA.foodName}`,
-      payload: { options: mealData.options }
+      payload: { options: finalOptions, venue: ap.venue || null }
     });
 
+    const venueTag = ap.venue ? ` · ${this.escapeTraceHtml(String(ap.venue))}` : '';
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(16,185,129,0.3);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span style="font-size:0.76rem;font-weight:800;color:#34d399;">今日缺口：熱量 ${mealData.remainCal} kcal · 蛋白 ${mealData.gapP}g</span>
+          <span style="font-size:0.76rem;font-weight:800;color:#34d399;">今日缺口：熱量 ${mealData.remainCal} kcal · 蛋白 ${mealData.gapP}g${venueTag}</span>
         </div>
-        ${[optA, optB].map((opt, idx) => `
+        ${finalOptions.map((opt, idx) => `
           <div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);margin-bottom:7px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
               <div style="font-size:0.78rem;font-weight:800;color:#f8fafc;">${this.escapeTraceHtml(opt.label)}：${this.escapeTraceHtml(opt.foodName)}</div>
@@ -26294,29 +26356,46 @@ const HoldOnAiCoach = {
       </div>
     `;
 
-    const reply = isYue
-      ? `已經幫你切去飲食頁！你今日蛋白質仲差 ${mealData.gapP} 克（餘額 ${mealData.remainCal} kcal）。樓下買最推薦【${optA.foodName}】（${optA.calories} kcal / 蛋白 ${optA.protein}g），或者揀方案 B 嘅【${optB.foodName}】。要唔要幫你將方案 A 直接記落今日飲食？`
-      : `已切換到飲食頁！你今天蛋白質還差 ${mealData.gapP} 克、剩餘約 ${mealData.remainCal} 大卡。最推薦【${optA.foodName}】（${optA.calories} kcal／蛋白質 ${optA.protein}g），也有方案 B【${optB.foodName}】。要把方案 A 直接幫你記進今日飲食嗎？`;
+    const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
+    const reply = llmReply || (isYue
+      ? `已經幫你切去飲食頁！你今日蛋白質仲差 ${mealData.gapP} 克（餘額 ${mealData.remainCal} kcal）。最推薦【${optA.foodName}】（${optA.calories} kcal / 蛋白 ${optA.protein}g），或者揀方案 B 嘅【${optB.foodName}】。要唔要幫你將方案 A 直接記落今日飲食？`
+      : `已切換到飲食頁！你今天蛋白質還差 ${mealData.gapP} 克、剩餘約 ${mealData.remainCal} 大卡。最推薦【${optA.foodName}】（${optA.calories} kcal／蛋白質 ${optA.protein}g），也有方案 B【${optB.foodName}】。要把方案 A 直接幫你記進今日飲食嗎？`);
 
     return {
       agent: 'NutritionAgent',
       reply,
       mcpTitle: '營養缺口 × 主動點餐',
-      mcpAction: `尚缺蛋白 ${mealData.gapP}g · 已備好 2 個一鍵記帳方案`,
+      mcpAction: `尚缺蛋白 ${mealData.gapP}g · 已動態生成 ${finalOptions.length} 組方案`,
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: '識別為營養缺口查詢與下餐推薦' },
-        { roleKey: 'nutrition', agentLabel: '營養顧問', text: `尚缺 ${mealData.gapP}g 蛋白質，已生成 2 組高蛋白外食配搭並準備寫入` }
+        { roleKey: 'router', agentLabel: '需求解析', text: `識別為個人化餐食推薦（${validLlmOpts.length > 0 ? 'AI 依場景即時規劃' : '安全方案'}）` },
+        { roleKey: 'nutrition', agentLabel: '營養顧問', text: `尚缺 ${mealData.gapP}g 蛋白質，已備好【${optA.foodName}】等方案` }
       ]
     };
   },
 
-  executeRecoveryDeloadWorkflow(userInput = '') {
+  executeRecoveryDeloadWorkflow(userInput = '', routing = {}) {
+    const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
     const sleepMatch = String(userInput || '').match(/([0-9]+(?:\.[0-9]+)?)\s*(?:小時|個鐘|hrs?|hours?)/i);
-    const sleepHrs = sleepMatch ? parseFloat(sleepMatch[1]) : 5.0;
+    const rawSleep = ap.sleepHours !== undefined && ap.sleepHours !== null && !Number.isNaN(Number(ap.sleepHours))
+      ? Number(ap.sleepHours)
+      : (sleepMatch ? parseFloat(sleepMatch[1]) : 5.0);
+    const sleepHrs = Math.max(1, Math.min(12, rawSleep));
+    const quality = (ap.quality !== undefined && ap.quality !== null && !Number.isNaN(Number(ap.quality)))
+      ? Math.max(1, Math.min(5, Math.round(Number(ap.quality))))
+      : (sleepHrs >= 7 ? 4 : 2);
+    const weightScale = (ap.weightScale !== undefined && ap.weightScale !== null && !Number.isNaN(Number(ap.weightScale)))
+      ? Math.max(0.60, Math.min(0.95, Number(ap.weightScale)))
+      : (sleepHrs <= 3.5 ? 0.75 : 0.85);
+    const dropSets = (ap.dropSets !== undefined && ap.dropSets !== null && !Number.isNaN(Number(ap.dropSets)))
+      ? Math.max(0, Math.min(2, Math.round(Number(ap.dropSets))))
+      : (sleepHrs <= 3.5 ? 2 : 1);
+    const restSeconds = (ap.restSeconds !== undefined && ap.restSeconds !== null && !Number.isNaN(Number(ap.restSeconds)))
+      ? Math.max(90, Math.min(240, Math.round(Number(ap.restSeconds))))
+      : 150;
+
     const uid = getCurrentUserId();
     const todayStr = (typeof getLocalDateStr === 'function') ? getLocalDateStr() : '';
-    const quality = sleepHrs >= 7 ? 4 : 2;
     const readiness = (typeof HoldOnRecoveryEngine !== 'undefined') ? HoldOnRecoveryEngine.calculateReadiness(sleepHrs, quality) : (sleepHrs < 6 ? 55 : 80);
 
     try {
@@ -26338,7 +26417,6 @@ const HoldOnAiCoach = {
 
     if (typeof switchTab === 'function') switchTab('recovery');
 
-    // Prepare non-destructive Deload routine from user's first routine or recommended Day 1
     let baseRoutine = (Array.isArray(userRoutines) && userRoutines.length > 0) ? userRoutines[0] : null;
     if (!baseRoutine && typeof getRecommendedProgramSet === 'function') {
       const u = (typeof currentActiveUser !== 'undefined' && currentActiveUser) ? currentActiveUser : {};
@@ -26346,13 +26424,14 @@ const HoldOnAiCoach = {
       if (ps && ps.routines && ps.routines.length > 0) baseRoutine = ps.routines[0];
     }
     const deloadExercises = this._cloneRoutineExercisesForSession(baseRoutine ? baseRoutine.exercises : [{ id: 'chest_machine', defaultSets: [{ weight: 30, reps: 10 }, { weight: 30, reps: 10 }, { weight: 30, reps: 10 }] }], {
-      weightScale: 0.85,
-      dropSets: 1,
-      restTime: 150
+      weightScale,
+      dropSets,
+      restTime: restSeconds
     });
     const baseName = baseRoutine ? baseRoutine.name : '輕量恢復課表';
     const deloadName = `${baseName}（減量恢復版）`;
-    const isYue = /(?:嘅|唔|咗|啲|尋晚|個鐘|好攰|點算)/.test(userInput || '') || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
+    const dropPct = Math.round((1 - weightScale) * 100);
+    const isYue = /(?:嘅|唔|咗|啲|尋晚|個鐘|好攰|點算|通宵|怕暈)/.test(userInput || '') || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
 
     this.setPendingAction({
       type: 'START_DELOAD_WORKOUT',
@@ -26374,7 +26453,7 @@ const HoldOnAiCoach = {
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(168,85,247,0.34);">
         <div style="font-size:0.76rem;font-weight:800;color:#c084fc;margin-bottom:6px;">已更新睡眠紀錄（${sleepHrs}h · 準備度 ${readiness} 分）</div>
-        <div style="font-size:0.8rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">減量調整：重量 -15% · 組數 -1 組 · 休息 +30s</div>
+        <div style="font-size:0.8rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">動態減量：重量 -${dropPct}% · 組數 -${dropSets} 組 · 休息 ${restSeconds}s</div>
         <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;">${exSummary}</div>
         <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#7c3aed,#6366f1);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
           ⚡ 套用減量恢復版開練
@@ -26382,42 +26461,55 @@ const HoldOnAiCoach = {
       </div>
     `;
 
-    const reply = isYue
-      ? `已經幫你將昨晚 ${sleepHrs} 小時睡眠寫入恢復頁（準備度 ${readiness} 分），同時間把今日課表轉做【減量恢復版】（負重降 15%、每項減 1 組、休息延長到 150 秒）。係咪用呢套減量版即刻開練？`
-      : `已將昨晚 ${sleepHrs} 小時睡眠寫入恢復頁（準備度 ${readiness} 分），並幫你把今天課表轉成【減量恢復版】（重量降 15%、組數少 1 組、組休延至 150 秒）。要用這套輕量減壓版開始訓練嗎？`;
+    const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
+    const reply = llmReply || (isYue
+      ? `已經幫你將昨晚 ${sleepHrs} 小時睡眠寫入恢復頁（準備度 ${readiness} 分），同時間把今日課表轉做【減量恢復版】（負重降 ${dropPct}%、減 ${dropSets} 組、休息調到 ${restSeconds} 秒）。係咪用呢套減量版即刻開練？`
+      : `已將昨晚 ${sleepHrs} 小時睡眠寫入恢復頁（準備度 ${readiness} 分），並幫你把今天課表轉成【減量恢復版】（重量降 ${dropPct}%、少 ${dropSets} 組、組休 ${restSeconds} 秒）。要用這套輕量減壓版開始訓練嗎？`);
 
     return {
       agent: 'RecoveryAgent',
       reply,
       mcpTitle: '恢復寫入 × 自動減量開練',
-      mcpAction: `睡眠 ${sleepHrs}h（${readiness}分）已存檔 · 已備妥減量課表`,
+      mcpAction: `睡眠 ${sleepHrs}h（${readiness}分）已存檔 · 重量 -${dropPct}%`,
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: `識別睡眠不足（${sleepHrs}h）但仍想維持運動` },
+        { roleKey: 'router', agentLabel: '需求解析', text: `識別疲勞／睡眠狀態（${sleepHrs}h）` },
         { roleKey: 'recovery', agentLabel: '恢復顧問', text: `寫入睡眠與準備度（${readiness} 分）並切換至恢復分頁` },
-        { roleKey: 'training', agentLabel: '訓練顧問', text: '自動產生 -15% 負重、-1 組數之臨時減量版本（不覆蓋常駐課表）' }
+        { roleKey: 'training', agentLabel: '訓練顧問', text: `生成 -${dropPct}% 負重、-${dropSets} 組數之臨時減量版` }
       ]
     };
   },
 
-  executeProfileUpdateProposalWorkflow(userInput = '') {
+  executeProfileUpdateProposalWorkflow(userInput = '', routing = {}) {
     const t = String(userInput || '');
+    const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
     const u = (typeof currentActiveUser !== 'undefined' && currentActiveUser) ? currentActiveUser : { weight: 70, height: 175, age: 26, gender: 'male', goal: 'muscle', experience: 'intermediate' };
     const beforeTargets = (typeof HoldOnNutritionEngine !== 'undefined') ? HoldOnNutritionEngine.calculateUserTargets() : { targetCal: 2300, targetProtein: 140, goalNote: '增肌' };
 
     const weightMatch = t.match(/(\d{2,3}(?:\.\d)?)\s*(?:kg|公斤)/i);
-    const newWeight = weightMatch ? parseFloat(weightMatch[1]) : (u.weight || 70);
-    let newGoal = u.goal || 'muscle';
-    if (/(?:減脂|fat\s*loss|cut|瘦身|減重)/i.test(t)) newGoal = 'fatloss';
-    else if (/(?:增肌|bulk|muscle|變壯)/i.test(t)) newGoal = 'muscle';
-    else if (/(?:維持|塑形|fitness|健康)/i.test(t)) newGoal = 'fitness';
+    const llmWeight = (ap.weightKg !== undefined && ap.weightKg !== null && !Number.isNaN(Number(ap.weightKg))) ? Number(ap.weightKg) : null;
+    const newWeight = llmWeight ? Math.max(30, Math.min(250, llmWeight)) : (weightMatch ? parseFloat(weightMatch[1]) : (u.weight || 70));
 
-    let newExp = u.experience || 'intermediate';
-    if (/(?:新手|初階|beginner)/i.test(t)) newExp = 'beginner';
-    else if (/(?:進階|高階|advanced)/i.test(t)) newExp = 'advanced';
+    const validGoals = new Set(['fatloss', 'muscle', 'fitness']);
+    let newGoal = validGoals.has(ap.goal) ? ap.goal : (u.goal || 'muscle');
+    if (!validGoals.has(ap.goal)) {
+      if (/(?:減脂|精實|收身|fat\s*loss|cut|瘦身|減重)/i.test(t)) newGoal = 'fatloss';
+      else if (/(?:增肌|大隻|bulk|muscle|變壯)/i.test(t)) newGoal = 'muscle';
+      else if (/(?:維持|塑形|fitness|健康)/i.test(t)) newGoal = 'fitness';
+    }
+
+    const validExp = new Set(['beginner', 'intermediate', 'advanced']);
+    let newExp = validExp.has(ap.experience) ? ap.experience : (u.experience || 'intermediate');
+    if (!validExp.has(ap.experience)) {
+      if (/(?:新手|初階|beginner)/i.test(t)) newExp = 'beginner';
+      else if (/(?:進階|高階|advanced)/i.test(t)) newExp = 'advanced';
+    }
+
+    const newHeight = (ap.heightCm && !Number.isNaN(Number(ap.heightCm))) ? Math.max(120, Math.min(230, Math.round(Number(ap.heightCm)))) : u.height;
+    const newAge = (ap.age && !Number.isNaN(Number(ap.age))) ? Math.max(14, Math.min(90, Math.round(Number(ap.age)))) : u.age;
 
     const prevUser = { ...currentActiveUser };
-    const previewUser = { ...u, weight: newWeight, goal: newGoal, experience: newExp };
+    const previewUser = { ...u, weight: newWeight, height: newHeight, age: newAge, goal: newGoal, experience: newExp };
     let afterTargets = beforeTargets;
     try {
       currentActiveUser = previewUser;
@@ -26427,12 +26519,12 @@ const HoldOnAiCoach = {
     }
 
     const goalLabels = { fatloss: '減脂', muscle: '增肌', fitness: '維持/體態' };
-    const isYue = /(?:嘅|唔|咗|啲|上磅|喇|想轉)/.test(t) || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
+    const isYue = /(?:嘅|唔|咗|啲|上磅|喇|想轉|精實|依家)/.test(t) || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
 
     this.setPendingAction({
       type: 'APPLY_PROFILE_UPDATE',
       title: `更新體重 ${newWeight}kg · 目標 ${goalLabels[newGoal] || newGoal}`,
-      payload: { newWeight, newGoal, newExp, beforeTargets, afterTargets }
+      payload: { newWeight, newHeight, newAge, newGoal, newExp, beforeTargets, afterTargets }
     });
 
     const customHtml = `
@@ -26456,9 +26548,10 @@ const HoldOnAiCoach = {
       </div>
     `;
 
-    const reply = isYue
+    const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
+    const reply = llmReply || (isYue
       ? `收到！我幫你計過晒：體重改為 ${newWeight} kg、目標轉做【${goalLabels[newGoal] || newGoal}】後，每日熱量會調到 ${afterTargets.targetCal} kcal（蛋白質 ${afterTargets.targetProtein}g）。確認一次過套用落你嘅設定同飲食目標？`
-      : `收到！已幫你重算完成：體重更新為 ${newWeight} kg、目標改為【${goalLabels[newGoal] || newGoal}】後，每日熱量會調整為 ${afterTargets.targetCal} kcal（蛋白質 ${afterTargets.targetProtein}g）。確認一次套用到個人設定與飲食目標嗎？`;
+      : `收到！已幫你重算完成：體重更新為 ${newWeight} kg、目標改為【${goalLabels[newGoal] || newGoal}】後，每日熱量會調整為 ${afterTargets.targetCal} kcal（蛋白質 ${afterTargets.targetProtein}g）。確認一次套用到個人設定與飲食目標嗎？`);
 
     return {
       agent: 'SupervisorAgent',
@@ -26467,15 +26560,16 @@ const HoldOnAiCoach = {
       mcpAction: `${newWeight}kg · ${goalLabels[newGoal]} → ${afterTargets.targetCal} kcal / ${afterTargets.targetProtein}g`,
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: '識別為體重與訓練目標口語變更需求' },
+        { roleKey: 'router', agentLabel: '需求解析', text: '語意解析體重與訓練目標變更參數' },
         { roleKey: 'nutrition', agentLabel: '營養顧問', text: `重算 TDEE 與巨量營養目標：${beforeTargets.targetCal} → ${afterTargets.targetCal} kcal` },
         { roleKey: 'training', agentLabel: '訓練顧問', text: `準備同步設定頁檔案與推薦課表策略（${goalLabels[newGoal]}）` }
       ]
     };
   },
 
-  executeCustomizeRoutineWorkflow(userInput = '') {
+  executeCustomizeRoutineWorkflow(userInput = '', routing = {}) {
     const t = String(userInput || '');
+    const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
     const u = (typeof currentActiveUser !== 'undefined' && currentActiveUser) ? currentActiveUser : {};
     let pool = Array.isArray(userRoutines) && userRoutines.length > 0 ? userRoutines : [];
     if (pool.length === 0 && typeof getRecommendedProgramSet === 'function') {
@@ -26483,71 +26577,102 @@ const HoldOnAiCoach = {
       if (ps && Array.isArray(ps.routines)) pool = ps.routines;
     }
 
-    const noSquatRack = /(?:深蹲架|深蹲|squat|rack).*(?:有人|冇|沒|無|壞)|(?:有人用|冇|沒).*(?:深蹲架|深蹲)/i.test(t);
-    const noBarbell = /(?:槓鈴|臥推架|barbell).*(?:有人|冇|沒|無)|(?:有人用|冇|沒).*(?:槓鈴|臥推架)/i.test(t);
-    const noDumbbell = /(?:啞鈴|dumbbell).*(?:有人|冇|沒|無)|(?:有人用|冇|沒).*(?:啞鈴)/i.test(t);
-    const shortTime = /(?:半個?鐘|半小時|[1-3]?\d\s*(?:分鐘|min)|趕時間|好趕)/i.test(t);
+    const avoidEquipSet = new Set(
+      (Array.isArray(ap.avoidEquipment) ? ap.avoidEquipment : []).map(x => String(x || '').toLowerCase().trim()).filter(Boolean)
+    );
+    const avoidExTokens = (Array.isArray(ap.avoidExercises) ? ap.avoidExercises : []).map(x => String(x || '').toLowerCase().trim()).filter(Boolean);
+
+    const noSquatRack = /(?:深蹲架|深蹲|squat|rack).*(?:有人|冇|沒|無|壞)|(?:有人用|冇|沒).*(?:深蹲架|深蹲)/i.test(t) || avoidExTokens.includes('sq') || avoidExTokens.some(x => x.includes('蹲'));
+    const noBarbell = /(?:槓鈴|臥推架|barbell).*(?:有人|冇|沒|無|唔好)|(?:有人用|冇|沒|唔好用).*(?:槓鈴|臥推架)/i.test(t) || avoidEquipSet.has('barbell');
+    const noDumbbell = /(?:啞鈴|dumbbell).*(?:有人|冇|沒|無|唔好)|(?:有人用|冇|沒|唔好用).*(?:啞鈴)/i.test(t) || avoidEquipSet.has('dumbbell');
+    if (noBarbell) avoidEquipSet.add('barbell');
+    if (noDumbbell) avoidEquipSet.add('dumbbell');
+
+    const timeMin = (ap.timeMinutes && !Number.isNaN(Number(ap.timeMinutes))) ? Number(ap.timeMinutes) : null;
+    const shortTime = Boolean((timeMin && timeMin <= 35) || /(?:半個?鐘|半小時|[1-3]?\d\s*(?:分鐘|min)|趕時間|好趕)/i.test(t));
+    const maxExercises = (ap.maxExercises && !Number.isNaN(Number(ap.maxExercises)))
+      ? Math.max(2, Math.min(8, Math.round(Number(ap.maxExercises))))
+      : (shortTime ? 4 : 6);
+    const maxWorkingSets = (ap.maxWorkingSets && !Number.isNaN(Number(ap.maxWorkingSets)))
+      ? Math.max(1, Math.min(5, Math.round(Number(ap.maxWorkingSets))))
+      : (shortTime ? 2 : null);
 
     const dayMatch = t.match(/day\s*(\d)/i);
+    const targetDayNum = (ap.targetDay && !Number.isNaN(Number(ap.targetDay))) ? Number(ap.targetDay) : (dayMatch ? parseInt(dayMatch[1], 10) : null);
     let targetRoutine = pool[0] || { name: '今日客製訓練', restTime: 120, exercises: [{ id: 'bp', defaultSets: [{ weight: 60, reps: 8 }, { weight: 60, reps: 8 }] }] };
-    if (dayMatch) {
-      const idx = Math.max(0, Math.min(pool.length - 1, parseInt(dayMatch[1], 10) - 1));
-      if (pool[idx]) targetRoutine = pool[idx];
-    } else if (/腿|下肢|leg/i.test(t)) {
-      const m = pool.find(r => /腿|下肢|lower|leg|sq/i.test(r.name || '') || (r.exercises || []).some(e => e.id === 'sq'));
+    const muscleHint = String(ap.targetMuscle || '').toLowerCase();
+    if (targetDayNum && pool[targetDayNum - 1]) {
+      targetRoutine = pool[targetDayNum - 1];
+    } else if (muscleHint === 'legs' || muscleHint === 'lower' || /腿|下肢|leg/i.test(t)) {
+      const m = pool.find(r => /腿|下肢|lower|leg/i.test(r.name || '') || (r.exercises || []).some(e => e.id === 'sq'));
+      if (m) targetRoutine = m;
+    } else if (muscleHint === 'chest' || muscleHint === 'push' || /胸|推|chest|push/i.test(t)) {
+      const m = pool.find(r => /胸|推|push|upper/i.test(r.name || ''));
+      if (m) targetRoutine = m;
+    } else if (muscleHint === 'back' || muscleHint === 'pull' || /背|拉|back|pull/i.test(t)) {
+      const m = pool.find(r => /背|拉|pull|upper/i.test(r.name || ''));
       if (m) targetRoutine = m;
     }
-    // If user complains squat rack is occupied and named Day 1 which has no squat, also look for squat OR swap barbell rack lifts too
+
+    const restSeconds = (ap.restSeconds && !Number.isNaN(Number(ap.restSeconds)))
+      ? Math.max(45, Math.min(180, Math.round(Number(ap.restSeconds))))
+      : (shortTime ? 60 : (targetRoutine.restTime || 120));
+
+    // Dynamically map swaps for specific banned IDs AND any exercise matching avoidEquipSet / avoidExTokens
     const swapMap = {};
     const swapNotes = [];
     if (noSquatRack) {
       swapMap.sq = 'leg_press';
       swapNotes.push('深蹲架 → 腿推機');
       const hasSqInTarget = (targetRoutine.exercises || []).some(e => e.id === 'sq');
-      if (!hasSqInTarget) {
+      if (!hasSqInTarget && !targetDayNum) {
         const legMatch = pool.find(r => (r.exercises || []).some(e => e.id === 'sq'));
-        if (legMatch && !dayMatch) targetRoutine = legMatch;
-        else if (hasSqInTarget === false) {
-          // Ensure Day 1 rack lifts also avoid barbell rack collision
-          swapMap.bp = 'chest_machine';
-          swapNotes.push('臥推架槓鈴 → 坐姿推胸機');
+        if (legMatch) targetRoutine = legMatch;
+      }
+    }
+    const allEx = (typeof getAllExercises === 'function') ? getAllExercises() : [];
+    const usedIds = new Set((targetRoutine.exercises || []).map(e => e.id));
+    (targetRoutine.exercises || []).forEach(item => {
+      if (swapMap[item.id]) return;
+      const meta = (typeof findExerciseById === 'function') ? findExerciseById(item.id) : null;
+      if (!meta) return;
+      const equipBad = avoidEquipSet.has(String(meta.equip || '').toLowerCase());
+      const tokenBad = avoidExTokens.some(tok => meta.id.toLowerCase() === tok || meta.name.toLowerCase().includes(tok));
+      if (equipBad || tokenBad) {
+        const alt = allEx.find(cand =>
+          cand.cat === meta.cat
+          && cand.id !== meta.id
+          && !usedIds.has(cand.id)
+          && !avoidEquipSet.has(String(cand.equip || '').toLowerCase())
+          && !avoidExTokens.some(tok => cand.id.toLowerCase() === tok || cand.name.toLowerCase().includes(tok))
+        ) || allEx.find(cand =>
+          cand.cat === meta.cat && cand.id !== meta.id && !avoidEquipSet.has(String(cand.equip || '').toLowerCase())
+        );
+        if (alt) {
+          swapMap[item.id] = alt.id;
+          usedIds.add(alt.id);
+          swapNotes.push(`${meta.name.split(' (')[0]} → ${alt.name.split(' (')[0]}`);
         }
       }
-    }
-    if (noBarbell) {
-      swapMap.bp = 'chest_machine';
-      swapMap.barbell_row = 'cable_row';
-      swapNotes.push('槓鈴動作 → 器械/坐姿划船');
-    }
-    if (noDumbbell) {
-      swapMap.db_press = 'chest_machine';
-      swapMap.db_ohp = 'ohp';
-      swapNotes.push('啞鈴 → 器械替代');
-    }
+    });
 
     const customExercises = this._cloneRoutineExercisesForSession(
-      (targetRoutine.exercises || []).slice(0, shortTime ? 4 : 6),
-      {
-        swapMap,
-        maxWorkingSets: shortTime ? 2 : null,
-        restTime: shortTime ? 60 : (targetRoutine.restTime || 120)
-      }
+      (targetRoutine.exercises || []).slice(0, maxExercises),
+      { swapMap, maxWorkingSets, restTime: restSeconds }
     );
-    const customName = `${targetRoutine.name}（${shortTime ? '30分鐘快操' : '器材替代'}版）`;
-    const isYue = /(?:嘅|唔|咗|啲|半個鐘|執一執|開波)/.test(t) || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
+    const labelSuffix = ap.customLabel ? String(ap.customLabel).trim() : (shortTime ? `${timeMin || 30}分鐘快操版` : '器材替代版');
+    const customName = `${targetRoutine.name}（${labelSuffix}）`;
+    const isYue = /(?:嘅|唔|咗|啲|半個鐘|執一執|開波|壓到|順便)/.test(t) || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
 
     this.setPendingAction({
       type: 'START_CUSTOMIZED_WORKOUT',
       title: customName,
       routineName: customName,
-      payload: {
-        routineName: customName,
-        exercises: customExercises
-      }
+      payload: { routineName: customName, exercises: customExercises }
     });
 
     const badges = [
-      shortTime ? '休息縮短至 60s · 精簡 2 組' : '',
+      shortTime ? `休息 ${restSeconds}s · 精簡 ${maxWorkingSets || 2} 組` : (restSeconds !== (targetRoutine.restTime || 120) ? `休息 ${restSeconds}s` : ''),
       ...swapNotes
     ].filter(Boolean);
 
@@ -26555,8 +26680,8 @@ const HoldOnAiCoach = {
 
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(56,189,248,0.34);">
-        <div style="font-size:0.76rem;font-weight:800;color:#38bdf8;margin-bottom:5px;">當日臨時魔改預覽（不影響常駐課表）</div>
-        <div style="font-size:0.75rem;color:#cbd5e1;margin-bottom:7px;">${this.escapeTraceHtml(badges.join(' · ') || '已依現場條件微調')}</div>
+        <div style="font-size:0.76rem;font-weight:800;color:#38bdf8;margin-bottom:5px;">當日臨時客製預覽（不影響常駐課表）</div>
+        <div style="font-size:0.75rem;color:#cbd5e1;margin-bottom:7px;">${this.escapeTraceHtml(badges.join(' · ') || '已依現場條件動態調整')}</div>
         <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;">${exChips}</div>
         <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#0284c7,#38bdf8);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
           ⚡ 以臨時客製版即刻開練
@@ -26564,42 +26689,48 @@ const HoldOnAiCoach = {
       </div>
     `;
 
-    const reply = isYue
-      ? `沒問題！已經照現場情況臨時執好【${customName}】（${badges.join('、')}），原版常駐課表會保留不動。就照呢個快操替代版即刻開波？`
-      : `沒問題！已幫你臨時調整出【${customName}】（${badges.join('、')}），原本常駐課表不會被蓋掉。就照這個調整版立刻開練嗎？`;
+    const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
+    const reply = llmReply || (isYue
+      ? `沒問題！已經照現場情況臨時執好【${customName}】（${badges.join('、') || '已調整'}），原版常駐課表會保留不動。就照呢個版本即刻開波？`
+      : `沒問題！已幫你臨時調整出【${customName}】（${badges.join('、') || '已調整'}），原本常駐課表不會被蓋掉。就照這個調整版立刻開練嗎？`);
 
     return {
       agent: 'TrainingAgent',
       reply,
-      mcpTitle: '臨時魔改課表預覽',
+      mcpTitle: '臨時客製課表預覽',
       mcpAction: badges.join(' · ') || '已完成客製替換',
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: '識別為時間／器材限制之即時課表改編需求' },
+        { roleKey: 'router', agentLabel: '需求解析', text: `動態解析時間／器材條件（${avoidEquipSet.size > 0 ? '避開 ' + [...avoidEquipSet].join(',') : '節奏縮短'}）` },
         { roleKey: 'training', agentLabel: '訓練顧問', text: `生成臨時版本【${customName}】：${badges.join('、')}` }
       ]
     };
   },
 
-  executeStoreGearWorkflow(userInput = '') {
+  executeStoreGearWorkflow(userInput = '', routing = {}) {
     const t = String(userInput || '');
-    let gearId = 'gear_wrist_wraps';
-    let formTip = '推舉時確保拳眼朝天、槓鈴落在掌根而非指節處，避免腕關節過度後仰。';
-    if (/(?:握力|甩手|拉背|硬舉|划船|助力帶|拉力帶|strap)/i.test(t)) {
-      gearId = 'gear_lifting_straps';
-      formTip = '拉背時想像手肘向後帶動而非用手掌死抓，搭配助力帶可把前臂疲勞降到最低。';
-    } else if (/(?:膝|深蹲|腿推|護膝|knee)/i.test(t)) {
-      gearId = 'gear_knee_sleeves';
-      formTip = '下蹲時留意膝蓋順著第二、三腳趾方向推出，避免內扣剪力。';
-    } else if (/(?:腰|背痛|腹壓|腰帶|belt)/i.test(t)) {
-      gearId = 'gear_lifting_belt';
-      formTip = '起槓前先做 360 度腹式吸氣撐緊核心再鎖住腰椎。';
+    const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
+    const validGearIds = new Set(['gear_wrist_wraps', 'gear_lifting_straps', 'gear_knee_sleeves', 'gear_lifting_belt']);
+
+    let gearId = validGearIds.has(ap.gearId) ? ap.gearId : '';
+    let formTip = (typeof ap.formTip === 'string' && ap.formTip.trim()) ? ap.formTip.trim() : '';
+    if (!gearId) {
+      if (/(?:握力|甩手|滑手|拉背|硬舉|划船|助力帶|拉力帶|strap)/i.test(t)) gearId = 'gear_lifting_straps';
+      else if (/(?:膝|深蹲|腿推|護膝|knee)/i.test(t)) gearId = 'gear_knee_sleeves';
+      else if (/(?:腰|背痛|腹壓|腰帶|belt)/i.test(t)) gearId = 'gear_lifting_belt';
+      else gearId = 'gear_wrist_wraps';
+    }
+    if (!formTip) {
+      if (gearId === 'gear_lifting_straps') formTip = '拉背時想像手肘向後帶動而非用手掌死抓，搭配助力帶可把前臂疲勞降到最低。';
+      else if (gearId === 'gear_knee_sleeves') formTip = '下蹲時留意膝蓋順著第二、三腳趾方向推出，避免內扣剪力。';
+      else if (gearId === 'gear_lifting_belt') formTip = '起槓前先做 360 度腹式吸氣撐緊核心再鎖住腰椎。';
+      else formTip = '推舉時確保拳眼朝天、槓鈴落在掌根而非指節處，避免腕關節過度後仰。';
     }
 
     const gear = (typeof HoldOnStoreEngine !== 'undefined' && Array.isArray(HoldOnStoreEngine.GEAR_ITEMS))
       ? (HoldOnStoreEngine.GEAR_ITEMS.find(g => g.id === gearId) || HoldOnStoreEngine.GEAR_ITEMS[0])
       : { id: gearId, name: 'Reply 硬質穩定護腕', tag: '推舉必備', desc: '加壓鎖定腕關節中立位', price: 'NT$ 480' };
-    const isYue = /(?:嘅|唔|咗|啲|有冇|點算|幼)/.test(t) || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
+    const isYue = /(?:嘅|唔|咗|啲|有冇|點算|幼|滑手)/.test(t) || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
 
     this.setPendingAction({
       type: 'OPEN_STORE_GEAR',
@@ -26621,9 +26752,10 @@ const HoldOnAiCoach = {
       </div>
     `;
 
-    const reply = isYue
+    const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
+    const reply = llmReply || (isYue
       ? `首先記得動作上要留意：${formTip} 裝備方面最啱你係【${gear.name}】（${gear.price}），可以即時穩定發力避免代償。要唔要順便帶你去商店睇下呢款護具？`
-      : `發力上先留意：${formTip} 護具部分最適合你的是【${gear.name}】（${gear.price}），能減少關節或握力過早疲勞。要不要帶你去商店看看這項護具？`;
+      : `發力上先留意：${formTip} 護具部分最適合你的是【${gear.name}】（${gear.price}），能減少關節或握力過早疲勞。要不要帶你去商店看看這項護具？`);
 
     return {
       agent: 'SupervisorAgent',
@@ -26632,14 +26764,14 @@ const HoldOnAiCoach = {
       mcpAction: `已配對【${gear.name}】· 等待確認跳轉商店`,
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: '識別為訓練動作痛點／護具商店配對需求' },
+        { roleKey: 'router', agentLabel: '需求解析', text: '語意識別訓練痛點／護具商店配對需求' },
         { roleKey: 'recovery', agentLabel: '安全指導', text: formTip },
         { roleKey: 'training', agentLabel: '裝備配對', text: `配對商店護具【${gear.name}】（${gear.price}）` }
       ]
     };
   },
 
-  confirmPendingAction(userInput = '', fromButton = false, optionIdx = null) {
+  confirmPendingAction(userInput = '', fromButton = false, optionIdx = null, routing = {}) {
     const pending = this.getActivePendingAction();
     if (!pending) return null;
 
@@ -26649,14 +26781,15 @@ const HoldOnAiCoach = {
 
     const ptype = pending.type;
     const payload = pending.payload || {};
+    const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
     this.clearPendingAction();
 
-    const isYue = /(?:嘅|唔|咗|啲|好呀|開波|記落|帶我去|睇下|確認)/.test(userInput || '') || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
+    const isYue = /(?:嘅|唔|咗|啲|好呀|開波|記落|帶我去|睇下|確認|正呀|落單)/.test(userInput || '') || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
     let resObj = null;
 
     if (ptype === 'FINISH_WORKOUT_AND_NUTRITION') {
       const fin = (typeof finishWorkout === 'function') ? finishWorkout(true, { suppressModal: true }) : null;
-      const recMeal = this.executeNutritionRecommendWorkflow(userInput || '補蛋白建議');
+      const recMeal = this.executeNutritionRecommendWorkflow(userInput || '補蛋白建議', {});
       const savedText = (fin && fin.saved)
         ? `已幫你存檔今次訓練（共 ${fin.completedSets} 組 · ${Math.round(fin.totalVolume)} kg）！`
         : '已經結束今節訓練！';
@@ -26674,7 +26807,9 @@ const HoldOnAiCoach = {
       };
     } else if (ptype === 'LOG_RECOMMENDED_MEAL') {
       const opts = Array.isArray(payload.options) && payload.options.length > 0 ? payload.options : this.buildRecommendedMealOptions().options;
-      const pickB = optionIdx === 1 || (optionIdx === null && /(?:方案\s*b|第二|2|優格|乳清)/i.test(userInput || ''));
+      const llmIdx = (ap.selectedOptionIndex === 0 || ap.selectedOptionIndex === 1) ? ap.selectedOptionIndex : null;
+      const effIdx = (optionIdx !== null && optionIdx !== undefined) ? optionIdx : llmIdx;
+      const pickB = effIdx === 1 || (effIdx === null && /(?:方案\s*b|第二|第\s*2|優格|乳清)/i.test(userInput || ''));
       const chosen = pickB && opts[1] ? opts[1] : opts[0];
       const logged = HoldOnMcpTools.log_nutrition_entry({
         foodName: chosen.foodName,
@@ -26726,6 +26861,8 @@ const HoldOnAiCoach = {
     } else if (ptype === 'APPLY_PROFILE_UPDATE') {
       if (typeof currentActiveUser !== 'undefined' && currentActiveUser) {
         if (payload.newWeight) currentActiveUser.weight = payload.newWeight;
+        if (payload.newHeight) currentActiveUser.height = payload.newHeight;
+        if (payload.newAge) currentActiveUser.age = payload.newAge;
         if (payload.newGoal) currentActiveUser.goal = payload.newGoal;
         if (payload.newExp) currentActiveUser.experience = payload.newExp;
         if (typeof currentUsersList !== 'undefined' && Array.isArray(currentUsersList)) {
@@ -26763,7 +26900,7 @@ const HoldOnAiCoach = {
     } else if (ptype === 'OPEN_STORE_GEAR') {
       const gId = payload.gearId || 'gear_wrist_wraps';
       const gName = payload.gearName || '推薦訓練護具';
-      const wantAdd = /(?:加入|購買|加購|放進|cart|add)/i.test(userInput || '');
+      const wantAdd = Boolean(ap.addToCart) || /(?:加入|購買|加購|放進|cart|add)/i.test(userInput || '');
       if (typeof HoldOnStoreEngine !== 'undefined') {
         if (wantAdd) HoldOnStoreEngine.toggleGearSaved(gId, true);
         HoldOnStoreEngine.focusGear(gId);

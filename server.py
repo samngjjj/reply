@@ -3094,6 +3094,31 @@ def resolve_workout_day_state(intent: str, runtime_context: dict) -> str:
     return 'NONE'
 
 
+def _normalize_tc_str(val):
+    if not isinstance(val, str):
+        return val
+    s = val.strip()
+    if s and _opencc_tw is not None:
+        s = _opencc_tw.convert(s)
+    return s
+
+
+def _normalize_action_params(ap):
+    if not isinstance(ap, dict):
+        return None
+    out = {}
+    for k, v in ap.items():
+        if isinstance(v, str):
+            out[k] = _normalize_tc_str(v)
+        elif isinstance(v, list):
+            out[k] = [_normalize_action_params(item) if isinstance(item, dict) else _normalize_tc_str(item) for item in v]
+        elif isinstance(v, dict):
+            out[k] = _normalize_action_params(v)
+        else:
+            out[k] = v
+    return out
+
+
 def intent_to_agent_routing(semantic: dict) -> dict:
     intent = str((semantic or {}).get('intent') or 'GENERAL_CHAT').upper()
     if intent not in VALID_SEMANTIC_INTENTS:
@@ -3144,6 +3169,15 @@ def intent_to_agent_routing(semantic: dict) -> dict:
     tf = (semantic or {}).get('targetFocus')
     if tf:
         out['targetFocus'] = str(tf).strip().lower()
+    ap = _normalize_action_params((semantic or {}).get('actionParams'))
+    if ap:
+        out['actionParams'] = ap
+    cr = (semantic or {}).get('coachReply')
+    if isinstance(cr, str) and cr.strip():
+        out['coachReply'] = sanitize_coach_reply(cr, 'yue')
+    rs = (semantic or {}).get('routerSource')
+    if rs:
+        out['routerSource'] = str(rs)
     return out
 
 
@@ -3223,10 +3257,20 @@ def _is_welcome_message(item: dict) -> bool:
     return any(p in txt for p in ('準備開練了嗎', '準備好開練', '我是你的私人教練', '歡迎回來', 'Ready to train', '今日想操咩'))
 
 
+_SHORT_CONFIRM_PENDING_RE = re.compile(
+    r'^(?:yes|yeah|ok|okay|sure|go|係|好|好呀|好啊|可以|得|確認|開波|套用|開始|睇下)[!！?？。.\s]*$',
+    re.I,
+)
+_SHORT_DECLINE_PENDING_RE = re.compile(
+    r'^(?:no|nope|later|cancel|唔好|唔使|不用|不要|等陣|算了)[!！?？。.\s]*$',
+    re.I,
+)
+
+
 def classify_semantic_intent(user_message: str, history=None, runtime_context: dict = None) -> dict:
     """
-    Lightweight LLM Semantic JSON Intent Router using ONLY the last 3 real turns
-    (excluding welcome message) + today's workout state + pendingAction.
+    LLM-First Semantic JSON Intent Router & Structured Action Planner using recent turns
+    (excluding welcome message) + rich live app context + pendingAction.
     """
     msg = str(user_message or '').strip()
     ctx = runtime_context if isinstance(runtime_context, dict) else {}
@@ -3238,56 +3282,73 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
     has_pending = bool(ptype)
 
     fb = _fallback_semantic_intent(msg, pending_action, workout)
-    if has_pending and (fb.get('intent') in ('CONFIRM_START_WORKOUT', 'CONFIRM_PENDING_ACTION') or _DECLINE_PENDING_RE.search(msg)):
-        return fb
-    if fb.get('intent') in ('FINISH_WORKOUT', 'UPDATE_PROFILE_GOAL', 'CUSTOMIZE_ROUTINE', 'RECOVERY_DELOAD_PLAN', 'NUTRITION_RECOMMEND_MEAL', 'STORE_GEAR_RECOMMEND'):
+    fb['routerSource'] = 'fallback'
+    if has_pending and len(msg) <= 6 and (_SHORT_CONFIRM_PENDING_RE.match(msg) or _SHORT_DECLINE_PENDING_RE.match(msg)):
         return fb
 
     pending_label = pending_action.get('title') or pending_action.get('routineName') or '' if has_pending else ''
-    pending_str = f"{ptype} ({pending_label})" if has_pending else "NONE"
+    pending_opts = pending_action.get('options') if (has_pending and isinstance(pending_action.get('options'), list)) else None
+    pending_str = f"{ptype} ({pending_label}{f' options={json.dumps(pending_opts, ensure_ascii=False)}' if pending_opts else ''})" if has_pending else "NONE"
+
+    user_ctx = ctx.get('user') if isinstance(ctx.get('user'), dict) else {}
+    nut_ctx = ctx.get('nutrition') if isinstance(ctx.get('nutrition'), dict) else {}
+    store_gear = ctx.get('storeGear') if isinstance(ctx.get('storeGear'), list) else []
+    lang_hint = str(ctx.get('outputLang') or 'auto')
 
     filtered_raw = [m for m in (history if isinstance(history, list) else []) if not _is_welcome_message(m)]
     clean_hist = sanitize_chat_history(filtered_raw)[-6:]
     hist_txt = "\n".join([f"{m['role']}: {m['content']}" for m in clean_hist]) or "none"
 
     sys_prompt = (
-        "Classify user's latest message (Mandarin/Cantonese/English/Code-switching) into ONE JSON intent:\n"
-        "- CONFIRM_START_WORKOUT: ONLY when PendingAction is START_RECOMMENDED_ROUTINE and user confirms to start now (e.g. 'yes', 'ok', '好呀', '開波').\n"
-        "- CONFIRM_PENDING_ACTION: ONLY when PendingAction is active (other than START_RECOMMENDED_ROUTINE) and user confirms/agrees (e.g. 'yes', 'ok', '好', '確認', '記落去', '套用', '帶我去睇'); if declining ('no', 'later', '唔好', '等陣'), pick GENERAL_CHAT.\n"
-        "- RECOMMEND_ROUTINE: user asks coach to recommend/pick/suggest a full multi-day workout routine or training plan.\n"
-        "- FINISH_WORKOUT: ONLY when State is ACTIVE and user says they finished/stopped the whole workout session ('收工', '練完', 'finish workout').\n"
-        "- NUTRITION_RECOMMEND_MEAL: user asks calorie/protein gap AND/OR asks what to eat/buy next ('仲差幾多', '食咩好', '落7-11買咩').\n"
-        "- RECOVERY_DELOAD_PLAN: user reports poor sleep/fatigue AND still wants a light/reduced workout today ('瞓4個鐘好攰但想動下').\n"
-        "- UPDATE_PROFILE_GOAL: user updates body weight or fitness goal/experience ('上磅76kg', '轉減脂').\n"
-        "- CUSTOMIZE_ROUTINE: user wants to adjust a routine for short time or unavailable equipment ('得半個鐘', '深蹲架有人用').\n"
-        "- STORE_GEAR_RECOMMEND: user asks for gym gear/wraps/straps/belt/store recommendations ('有冇護腕推介', '握力唔夠用咩裝備').\n"
-        "- CREATE_WORKOUT: user wants a single specific exercise/body-part prescription right now (e.g. '今日練胸', '想衝重深蹲').\n"
-        "- MODIFY_ACTIVE_WORKOUT: change sets/reps/weight, swap exercises, report joint pain/unwellness during ACTIVE workout, or compound workout+meal update.\n"
-        "- LOG_MEAL: log an already eaten food/shake directly.\n"
-        "- SKIP_OR_REST: explicitly refuse/skip gym today (e.g. 好攰算了不去/唔去練/今日休息), take rest day.\n"
-        "- GENERAL_CHAT: pure greeting, thanks, or vague chat needing no workout action.\n"
-        'Output ONLY JSON: {"intent":"...","confidence":0.9,"requires_prescription":false,"targetFocus":null}'
+        "You are the semantic Intent Router & Action Planner for Reply AI fitness coach. Understand ANY natural Cantonese/Mandarin/English phrasing without relying on keywords, and output ONE JSON object ONLY:\n"
+        '{"intent":"...","confidence":0.95,"requires_prescription":false,"targetFocus":null,"actionParams":{},"coachReply":"..."}\n'
+        "Intents & actionParams:\n"
+        "- CONFIRM_START_WORKOUT: ONLY when PendingAction is START_RECOMMENDED_ROUTINE and user confirms starting now.\n"
+        "- CONFIRM_PENDING_ACTION: ONLY when PendingAction is active (other than START_RECOMMENDED_ROUTINE) and user confirms/picks option/applies/views it. actionParams: {\"selectedOptionIndex\":0_or_1_or_null,\"addToCart\":false}. If declining/deferring, output GENERAL_CHAT.\n"
+        "- RECOMMEND_ROUTINE: wants coach to recommend/pick a full multi-day workout routine.\n"
+        "- FINISH_WORKOUT: ONLY when State is ACTIVE and user wants to wrap up/finish the whole workout session. actionParams: {\"wantsNutritionNext\":true}\n"
+        "- NUTRITION_RECOMMEND_MEAL: asks remaining calories/protein AND/OR what to eat at any venue (茶餐廳/7-11/麥當勞/壽司/宵夜 etc). Dynamically generate 2 realistic meal options respecting dietRestrictions! actionParams: {\"venue\":\"...\",\"mealType\":\"dinner|lunch|snack|breakfast\",\"options\":[{\"label\":\"方案 A\",\"foodName\":\"...\",\"calories\":420,\"protein\":38,\"carbs\":35,\"fat\":12},{\"label\":\"方案 B\",\"foodName\":\"...\",\"calories\":360,\"protein\":34,\"carbs\":28,\"fat\":10}]}\n"
+        "- RECOVERY_DELOAD_PLAN: reports poor sleep/all-nighter/fatigue AND still wants a lighter/safe workout today (not refusing). Infer proportional weightScale (0.65-0.90) & dropSets (1-2). actionParams: {\"sleepHours\":4,\"quality\":2,\"weightScale\":0.8,\"dropSets\":1,\"restSeconds\":150,\"reason\":\"...\"}\n"
+        "- UPDATE_PROFILE_GOAL: updates weight/height/age OR shifts goal (e.g. 精實啲=fatloss, 變大隻=muscle, 維持=fitness) or experience. actionParams: {\"weightKg\":null,\"heightCm\":null,\"age\":null,\"goal\":\"fatloss|muscle|fitness|null\",\"experience\":null}\n"
+        "- CUSTOMIZE_ROUTINE: adjusts routine for short time or avoiding equipment/movements (avoidEquipment uses [\"barbell\",\"dumbbell\",\"cable\",\"machine\",\"bodyweight\"]). actionParams: {\"targetDay\":null,\"targetMuscle\":null,\"timeMinutes\":null,\"maxExercises\":null,\"maxWorkingSets\":null,\"restSeconds\":null,\"avoidEquipment\":[],\"avoidExercises\":[],\"customLabel\":\"...\"}\n"
+        "- STORE_GEAR_RECOMMEND: asks for gym gear/wraps/straps/sleeves/belt OR grip/wrist support tools from StoreGear IDs. actionParams: {\"gearId\":\"gear_wrist_wraps|gear_lifting_straps|gear_knee_sleeves|gear_lifting_belt\",\"formTip\":\"...\"}\n"
+        "- CREATE_WORKOUT: single specific exercise/body-part prescription right now.\n"
+        "- MODIFY_ACTIVE_WORKOUT: mid-workout set/weight/reps edit, swap, or acute joint pain.\n"
+        "- LOG_MEAL: log an already eaten food item directly.\n"
+        "- SKIP_OR_REST: explicitly refuse/skip today completely.\n"
+        "- GENERAL_CHAT: pure greeting, chat, or declining PendingAction.\n"
+        "Write coachReply in user's exact language (Traditional Chinese / HK Cantonese / English, zero Simplified Chinese, no markdown, no technical jargon)."
     )
-    user_prompt = f"State:{workout_status}\nPendingAction:{pending_str}\nRecent:{hist_txt}\nMsg:{msg}"
+    ctx_lines = [
+        f"Lang:{lang_hint} State:{workout_status} PendingAction:{pending_str}",
+        f"User:{json.dumps({'goal': user_ctx.get('goal', 'muscle'), 'weight': user_ctx.get('weight', 70), 'dietRestrictions': user_ctx.get('dietRestrictions', [])}, ensure_ascii=False)}",
+        f"Nutrition:{json.dumps({'remainCal': nut_ctx.get('remainingCalories', 600), 'proteinGap': nut_ctx.get('proteinGap', 45)}, ensure_ascii=False)}",
+        f"SavedRoutines:{json.dumps(saved_routines[:5], ensure_ascii=False)}" if saved_routines else "",
+        f"StoreGear:{json.dumps(store_gear, ensure_ascii=False)}" if store_gear else "",
+        f"Recent:{hist_txt}",
+        f"Msg:{msg}",
+    ]
+    user_prompt = "\n".join([x for x in ctx_lines if x])
     messages = [{'role': 'system', 'content': sys_prompt}, {'role': 'user', 'content': user_prompt}]
 
     try:
         res = chat_with_cloud_or_local(
             messages,
             PREFERRED_ROUTER_MODELS,
-            max_tokens=75,
-            temperature=0.0,
+            max_tokens=360,
+            temperature=0.1,
             json_mode=True,
-            timeout=6.0,
-            num_ctx=1024,
+            timeout=12.0,
+            num_ctx=2048,
         )
         parsed = extract_json_object(res.get('content', ''))
         if not parsed or not parsed.get('intent'):
             return fb
+        parsed['routerSource'] = 'llm'
         if has_pending and str(parsed.get('intent', '')).upper() == 'RECOMMEND_ROUTINE' and len(msg) <= 18 and not re.search(r'課表|計畫|計劃|換|別|另|routine|plan', msg, re.I):
             if not _DECLINE_PENDING_RE.search(msg):
                 c_intent = 'CONFIRM_START_WORKOUT' if ptype == 'START_RECOMMENDED_ROUTINE' else 'CONFIRM_PENDING_ACTION'
-                return intent_to_agent_routing({'intent': c_intent, 'confidence': 0.92})
+                return intent_to_agent_routing({'intent': c_intent, 'confidence': 0.92, 'routerSource': 'llm'})
         return intent_to_agent_routing(parsed)
     except Exception:
         return fb

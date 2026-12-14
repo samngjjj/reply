@@ -473,29 +473,27 @@ async function handleCoachRoute(req, res) {
   const hasCloud = Boolean(getGeminiKey() || getCloudflareConfig());
   const det = classifyDeterministicIntent(msg, ctx);
 
-  // Fast deterministic path when offline, when confirming/declining an active PendingAction, or for specialized multi-tab workflow signals
-  const fastDetIntents = new Set([
-    'CONFIRM_START_WORKOUT',
-    'CONFIRM_PENDING_ACTION',
-    'FINISH_WORKOUT',
-    'UPDATE_PROFILE_GOAL',
-    'CUSTOMIZE_ROUTINE',
-    'RECOVERY_DELOAD_PLAN',
-    'NUTRITION_RECOMMEND_MEAL',
-    'STORE_GEAR_RECOMMEND',
-  ]);
-  if (
-    !hasCloud
-    || (det && (hasPending || fastDetIntents.has(det.intent) || det.intent !== 'RECOMMEND_ROUTINE'))
-  ) {
+  // Narrow fast-path ONLY when offline OR for trivial single-token confirm/decline (<= 6 chars) on an active PendingAction
+  const SHORT_CONFIRM_RE = /^(?:yes|yeah|ok|okay|sure|go|係|好|好呀|好啊|可以|得|確認|開波|套用|開始|睇下)[!！?？。.\s]*$/i;
+  const SHORT_DECLINE_RE = /^(?:no|nope|later|cancel|唔好|唔使|不用|不要|等陣|算了)[!！?？。.\s]*$/i;
+  const isTrivialPendingReply = hasPending && msg.length <= 6 && (SHORT_CONFIRM_RE.test(msg) || SHORT_DECLINE_RE.test(msg));
+
+  if (!hasCloud || isTrivialPendingReply) {
     const tJev = Date.now();
+    const fallbackOut = det || (
+      hasPending && SHORT_CONFIRM_RE.test(msg)
+        ? { intent: ptype === 'START_RECOMMENDED_ROUTINE' ? 'CONFIRM_START_WORKOUT' : 'CONFIRM_PENDING_ACTION', confidence: 0.96 }
+        : { intent: 'GENERAL_CHAT', confidence: 0.6 }
+    );
     return res.status(200).json({
       success: true,
       traceId,
       t_input_received: tIn,
       t_jev_done: tJev,
       intent_latency_ms: Math.max(0, tJev - tIn),
-      ...intentToAgentRouting(det || { intent: 'GENERAL_CHAT', confidence: 0.6 }),
+      routerSource: 'fallback',
+      llmRouted: false,
+      ...intentToAgentRouting(fallbackOut),
       workoutAction: { type: 'NONE' },
     });
   }
@@ -505,48 +503,90 @@ async function handleCoachRoute(req, res) {
     const workoutStatus = workout.inWorkout ? 'ACTIVE' : 'NONE';
     const exName = workout.exerciseName ? `, exercise=${workout.exerciseName}` : '';
     const pendingLabel = hasPending ? (pendingAction.title || pendingAction.routineName || '') : '';
-    const pendingStr = hasPending ? `${ptype} (${pendingLabel})` : 'NONE';
+    const pendingOpts = Array.isArray(pendingAction?.options) && pendingAction.options.length > 0
+      ? ` options=${JSON.stringify(pendingAction.options)}`
+      : '';
+    const pendingStr = hasPending ? `${ptype} (${pendingLabel}${pendingOpts})` : 'NONE';
+
+    const userCtx = ctx.user && typeof ctx.user === 'object' ? ctx.user : {};
+    const nutCtx = ctx.nutrition && typeof ctx.nutrition === 'object' ? ctx.nutrition : {};
+    const savedRoutines = Array.isArray(ctx.savedRoutines) ? ctx.savedRoutines : [];
+    const storeGear = Array.isArray(ctx.storeGear) ? ctx.storeGear : [];
+    const langHint = ctx.outputLang || 'auto';
+
+    const compactCtxLines = [
+      `LanguagePref:${langHint} (IMPORTANT: write coachReply & Chinese text strictly in Traditional Chinese matching user phrasing — HK Cantonese if user speaks Cantonese, TW Mandarin if Mandarin, English if English; NEVER use Simplified Chinese characters!)`,
+      `User:${JSON.stringify({ gender: userCtx.gender || 'male', weight: userCtx.weight || 70, height: userCtx.height || 175, age: userCtx.age || 25, goal: userCtx.goal || 'muscle', experience: userCtx.experience || 'intermediate', dietRestrictions: userCtx.dietRestrictions || [] })}`,
+      `Nutrition:${JSON.stringify({ consumedCal: nutCtx.consumedCalories ?? 0, targetCal: nutCtx.targetCalories ?? 2200, remainingCal: nutCtx.remainingCalories ?? 600, proteinConsumed: nutCtx.proteinConsumed ?? 0, proteinTarget: nutCtx.proteinTarget ?? 140, proteinGap: nutCtx.proteinGap ?? 45 })}`,
+      `WorkoutStatus:${workoutStatus}${exName}`,
+      savedRoutines.length > 0 ? `SavedRoutines:${JSON.stringify(savedRoutines.slice(0, 6))}` : '',
+      storeGear.length > 0 ? `StoreGear:${JSON.stringify(storeGear)}` : 'StoreGear:[{"id":"gear_wrist_wraps","name":"Reply 硬質穩定護腕","joint":"wrist"},{"id":"gear_lifting_straps","name":"高止滑防脫助力帶","joint":"grip"},{"id":"gear_knee_sleeves","name":"7mm 支撐級護膝","joint":"knee"},{"id":"gear_lifting_belt","name":"10mm 牛皮健力腰帶","joint":"lowerBack"}]',
+      `PendingAction:${pendingStr}`,
+    ].filter(Boolean).join('\n');
+
     const sysPrompt = [
-      'Classify the user fitness message (Mandarin/Cantonese/English/Code-switching) into ONE JSON object:',
-      '{"intent":"RECOMMEND_ROUTINE|CONFIRM_START_WORKOUT|CONFIRM_PENDING_ACTION|FINISH_WORKOUT|NUTRITION_RECOMMEND_MEAL|RECOVERY_DELOAD_PLAN|UPDATE_PROFILE_GOAL|CUSTOMIZE_ROUTINE|STORE_GEAR_RECOMMEND|CREATE_WORKOUT|MODIFY_ACTIVE_WORKOUT|LOG_MEAL|SKIP_OR_REST|GENERAL_CHAT","confidence":0.95,"targetFocus":null,"workoutAction":{"type":"COMPLETE_SET|ADJUST_WEIGHT|COMPLETE_AND_ADJUST|ADD_SET|REMOVE_SET|SWAP_EXERCISE|SKIP_REST|SET_REST|NONE","actualReps":null,"actualWeight":null,"weightDelta":null,"targetWeight":null,"targetReps":null,"restSeconds":null,"applyAllRemaining":false,"replacementQuery":null}}',
-      '- RECOMMEND_ROUTINE: user asks coach to recommend/suggest/pick a full multi-day workout routine or training plan.',
-      '- CONFIRM_START_WORKOUT: ONLY when PendingAction is START_RECOMMENDED_ROUTINE and user confirms to start now.',
-      '- CONFIRM_PENDING_ACTION: ONLY when PendingAction is active (other than START_RECOMMENDED_ROUTINE) and user confirms/agrees ("yes", "好", "確認", "記落去", "套用", "帶我去"); if declining, pick GENERAL_CHAT.',
-      '- FINISH_WORKOUT: ONLY when workout status is ACTIVE and user wants to finish/end the entire workout session.',
-      '- NUTRITION_RECOMMEND_MEAL: user asks calorie/protein gap AND/OR asks what to eat/buy next.',
-      '- RECOVERY_DELOAD_PLAN: user reports poor sleep/fatigue AND still wants a lighter/reduced workout today.',
-      '- UPDATE_PROFILE_GOAL: user updates body weight or fitness goal/experience.',
-      '- CUSTOMIZE_ROUTINE: user asks to adjust routine for short time or unavailable equipment.',
-      '- STORE_GEAR_RECOMMEND: user asks for gym gear/wraps/straps/belt/store recommendations.',
-      `Current workout status: ${workoutStatus}${exName}`,
-      `PendingAction: ${pendingStr}`,
+      'You are the semantic Intent Router & Action Planner for Reply AI fitness coach. Understand ANY natural Cantonese/Mandarin/English phrasing without relying on keywords, and return STRICT JSON ONLY:',
+      '{"intent":"...","confidence":0.95,"targetFocus":null,"actionParams":{},"coachReply":"...","workoutAction":{"type":"COMPLETE_SET|ADJUST_WEIGHT|COMPLETE_AND_ADJUST|ADD_SET|REMOVE_SET|SWAP_EXERCISE|SKIP_REST|SET_REST|NONE","actualReps":null,"actualWeight":null,"weightDelta":null,"targetWeight":null,"targetReps":null,"restSeconds":null,"applyAllRemaining":false,"replacementQuery":null}}',
+      '',
+      'Intents & required actionParams:',
+      '1. RECOMMEND_ROUTINE: wants coach to recommend/pick a full multi-day workout routine. actionParams: {}',
+      '2. CONFIRM_START_WORKOUT: ONLY when PendingAction is START_RECOMMENDED_ROUTINE and user confirms starting now.',
+      '3. CONFIRM_PENDING_ACTION: ONLY when PendingAction is active (other than START_RECOMMENDED_ROUTINE) and user agrees/picks an option/asks to apply/log/view it. actionParams: {"selectedOptionIndex":0_or_1_or_null,"addToCart":boolean}. If user declines/defers, output GENERAL_CHAT.',
+      '4. FINISH_WORKOUT: ONLY when WorkoutStatus is ACTIVE and user wants to finish/wrap up the entire session (e.g. 收工/埋單/練完). actionParams: {"wantsNutritionNext":true}',
+      '5. NUTRITION_RECOMMEND_MEAL: asks remaining calorie/protein room AND/OR what to eat/buy at any venue/cuisine (茶餐廳/7-11/麥當勞/壽司/宵夜 etc). Dynamically create 2 realistic, respectful meal options matching their venue, craving & dietRestrictions! actionParams: {"venue":"...","mealType":"dinner|lunch|snack|breakfast","options":[{"label":"方案 A","foodName":"...","calories":420,"protein":38,"carbs":35,"fat":12},{"label":"方案 B","foodName":"...","calories":360,"protein":34,"carbs":28,"fat":10}]}',
+      '6. RECOVERY_DELOAD_PLAN: reports poor sleep/all-nighter/fatigue AND still wants a lighter/safe workout today (not refusing). Infer proportional weightScale (0.65-0.90) & dropSets (1-2). actionParams: {"sleepHours":4,"quality":2,"weightScale":0.8,"dropSets":1,"restSeconds":150,"reason":"..."}',
+      '7. UPDATE_PROFILE_GOAL: states new weight/height/age OR wants to shift goal (e.g. 精實啲/收身=fatloss, 變大隻=muscle, 維持=fitness) or experience. actionParams: {"weightKg":number_or_null,"heightCm":number_or_null,"age":number_or_null,"goal":"fatloss|muscle|fitness|null","experience":"beginner|intermediate|advanced|null"}',
+      '8. CUSTOMIZE_ROUTINE: wants today/specific routine adapted for short time or avoiding equipment/movements (唔好用槓鈴/barbell, 冇深蹲架, etc). avoidEquipment must use exact codes from ["barbell","dumbbell","cable","machine","bodyweight"]. actionParams: {"targetDay":number_or_null,"targetMuscle":"chest|back|legs|upper|lower|null","timeMinutes":number_or_null,"maxExercises":number_or_null,"maxWorkingSets":number_or_null,"restSeconds":number_or_null,"avoidEquipment":[],"avoidExercises":[],"customLabel":"..."}',
+      '9. STORE_GEAR_RECOMMEND: asks for gear/wraps/straps/sleeves/belt OR grip slipping / wrist bending / joint support tools. Pick exact gearId from StoreGear! actionParams: {"gearId":"gear_wrist_wraps|gear_lifting_straps|gear_knee_sleeves|gear_lifting_belt","formTip":"..."}',
+      '10. CREATE_WORKOUT: wants a single specific exercise/body-part workout prescription right now.',
+      '11. MODIFY_ACTIVE_WORKOUT: mid-workout set completion, weight/rep adjust, swap exercise, or acute joint pain.',
+      '12. LOG_MEAL: directly logging an already eaten food item.',
+      '13. SKIP_OR_REST: explicitly refusing/skipping today completely to rest.',
+      '14. GENERAL_CHAT: pure greeting/chat OR declining an active PendingAction.',
+      '',
+      'Also write coachReply: concise 2 short natural sentences in user language (no markdown, no jargon like MCP/JSON/API) summarizing what you prepared and ending with a natural confirmation question when proposing a preview.',
+      compactCtxLines,
     ].join('\n');
 
     let raw = '';
     if (getGeminiKey()) {
-      raw = await callGeminiGenerate({
-        systemInstruction: sysPrompt,
-        contents: [
-          ...formatGeminiHistory(data.history).slice(-4),
-          { role: 'user', parts: [{ text: msg }] },
-        ],
-        temperature: 0.1,
-        responseMimeType: 'application/json',
-      });
-    } else {
+      try {
+        raw = await callGeminiGenerate({
+          systemInstruction: sysPrompt,
+          contents: [
+            ...formatGeminiHistory(data.history).slice(-4),
+            { role: 'user', parts: [{ text: msg }] },
+          ],
+          temperature: 0.2,
+          responseMimeType: 'application/json',
+          disableThinking: true,
+          maxOutputTokens: 512,
+        });
+      } catch {
+        raw = '';
+      }
+    }
+    if (!raw && getCloudflareConfig()) {
       const cfOut = await callCloudLlmWithFallback({
         systemInstruction: sysPrompt,
         contents: [
           ...formatGeminiHistory(data.history).slice(-4),
           { role: 'user', parts: [{ text: msg }] },
         ],
-        temperature: 0.1,
+        temperature: 0.2,
+        maxTokens: 512,
       });
       raw = cfOut.reply || '';
     }
 
     const parsed = extractJsonObject(raw);
-    let finalParsed = (parsed && parsed.intent) ? parsed : (det || { intent: 'GENERAL_CHAT', confidence: 0.6 });
+    const gotFromLlm = Boolean(parsed && parsed.intent);
+    let finalParsed = gotFromLlm
+      ? parsed
+      : { ...(det || { intent: 'GENERAL_CHAT', confidence: 0.6 }), routerSource: 'fallback' };
+    if (gotFromLlm) {
+      finalParsed.routerSource = 'llm';
+    }
     if (
       hasPending &&
       String(finalParsed.intent || '').toUpperCase() === 'RECOMMEND_ROUTINE' &&
@@ -555,6 +595,7 @@ async function handleCoachRoute(req, res) {
       !DECLINE_PENDING_RE.test(msg)
     ) {
       finalParsed = {
+        ...finalParsed,
         intent: ptype === 'START_RECOMMENDED_ROUTINE' ? 'CONFIRM_START_WORKOUT' : 'CONFIRM_PENDING_ACTION',
         confidence: 0.92,
       };
@@ -566,6 +607,8 @@ async function handleCoachRoute(req, res) {
       t_input_received: tIn,
       t_jev_done: tJev,
       intent_latency_ms: Math.max(0, tJev - tIn),
+      routerSource: finalParsed.routerSource || (gotFromLlm ? 'llm' : 'fallback'),
+      llmRouted: gotFromLlm,
       ...intentToAgentRouting(finalParsed),
       workoutAction: normalizeWorkoutAction(finalParsed.workoutAction, msg),
     });
@@ -577,6 +620,8 @@ async function handleCoachRoute(req, res) {
       t_input_received: tIn,
       t_jev_done: tJev,
       intent_latency_ms: Math.max(0, tJev - tIn),
+      routerSource: 'fallback',
+      llmRouted: false,
       ...intentToAgentRouting(det || { intent: 'GENERAL_CHAT', confidence: 0.5 }),
       workoutAction: { type: 'NONE' },
     });

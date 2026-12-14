@@ -365,6 +365,15 @@ export function intentToAgentRouting(semantic) {
   if (semantic?.targetFocus) {
     out.targetFocus = String(semantic.targetFocus).trim().toLowerCase();
   }
+  if (semantic?.actionParams && typeof semantic.actionParams === 'object' && !Array.isArray(semantic.actionParams)) {
+    out.actionParams = semantic.actionParams;
+  }
+  if (typeof semantic?.coachReply === 'string' && semantic.coachReply.trim()) {
+    out.coachReply = semantic.coachReply.trim();
+  }
+  if (semantic?.routerSource) {
+    out.routerSource = String(semantic.routerSource);
+  }
   return out;
 }
 
@@ -580,7 +589,7 @@ function geminiHistoryToOpenAiMessages(systemInstruction, contents) {
   return msgs;
 }
 
-export async function callCloudLlmWithFallback({ contents, systemInstruction, temperature = 0.45 }) {
+export async function callCloudLlmWithFallback({ contents, systemInstruction, temperature = 0.45, maxTokens = 180 }) {
   const warnings = [];
   const cf = getCloudflareConfig();
   if (cf) {
@@ -595,7 +604,7 @@ export async function callCloudLlmWithFallback({ contents, systemInstruction, te
             model: cf.model,
             messages: geminiHistoryToOpenAiMessages(systemInstruction, contents),
             temperature,
-            max_tokens: 180,
+            max_tokens: maxTokens,
           }),
         });
         if (resp.ok) {
