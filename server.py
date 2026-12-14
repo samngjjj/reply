@@ -3311,7 +3311,7 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
         "- CONFIRM_PENDING_ACTION: ONLY when PendingAction is active (other than START_RECOMMENDED_ROUTINE) and user confirms/picks option/applies/views it. actionParams: {\"selectedOptionIndex\":0_or_1_or_null,\"addToCart\":false}. If declining/deferring, output GENERAL_CHAT.\n"
         "- RECOMMEND_ROUTINE: wants coach to recommend/pick a full multi-day workout routine.\n"
         "- FINISH_WORKOUT: ONLY when State is ACTIVE and user wants to wrap up/finish the whole workout session. actionParams: {\"wantsNutritionNext\":true}\n"
-        "- NUTRITION_RECOMMEND_MEAL: asks remaining calories/protein AND/OR what to eat at any venue (茶餐廳/7-11/小七/7仔/全家/麥當勞/壽司/宵夜 etc). Default region is Taiwan (台灣門市). For 7-11/小七/7仔/全家/超商 queries, ONLY select and combine real Taiwan items from VerifiedStoreMenuRAG (21Plus 雞胸肉, 統一陽光無糖高纖豆漿, 茶葉蛋, 石安牧場香滷蛋白丁, 現蒸地瓜, 雙蔬鮪魚御飯糰, 健康志向鮮蔬烤雞便當) — NEVER use Hong Kong brands like 7-SELECT or 維他奶, and NEVER invent non-existent store items! Respect dietRestrictions! actionParams: {\"venue\":\"...\",\"mealType\":\"dinner|lunch|snack|breakfast\",\"options\":[{\"label\":\"方案 A\",\"foodName\":\"...\",\"calories\":420,\"protein\":38,\"carbs\":35,\"fat\":12},{\"label\":\"方案 B\",\"foodName\":\"...\",\"calories\":360,\"protein\":34,\"carbs\":28,\"fat\":10}]}\n"
+        "- NUTRITION_RECOMMEND_MEAL: asks remaining calories/protein, what to eat at any venue (茶餐廳/7-11/小七/7仔/全家/麥當勞/壽司/宵夜 etc), OR says previous meal options are unavailable ('沒有呢'/'都沒有'/'賣完了'/'換別的'). Default region is Taiwan (台灣門市). ONLY pick real Taiwan items from VerifiedStoreMenuRAG — NEVER invent items and NEVER use HK brands (7-SELECT/維他奶). STRICT ANTI-REPETITION: NEVER repeat any product/brand/main protein listed in RejectedUnavailableItems or PendingAction.options! Switch to completely different shelf categories (e.g. 鹽味毛豆莢, 關東煮板豆腐＋白蘿蔔, 現蒸地瓜, 光泉低脂鮮乳, 統一AB無加糖優酪乳, 石安牧場蛋沙拉三明治, 雙蔬鮪魚御飯糰, 大成嫩雞胸). actionParams: {\"venue\":\"...\",\"mealType\":\"dinner|lunch|snack|breakfast\",\"options\":[{\"label\":\"方案 A\",\"foodName\":\"...\",\"calories\":420,\"protein\":38,\"carbs\":35,\"fat\":12},{\"label\":\"方案 B\",\"foodName\":\"...\",\"calories\":360,\"protein\":34,\"carbs\":28,\"fat\":10}]}\n"
         "- RECOVERY_DELOAD_PLAN: reports poor sleep/all-nighter/fatigue AND still wants a lighter/safe workout today (not refusing). Infer proportional weightScale (0.65-0.90) & dropSets (1-2). actionParams: {\"sleepHours\":4,\"quality\":2,\"weightScale\":0.8,\"dropSets\":1,\"restSeconds\":150,\"reason\":\"...\"}\n"
         "- UPDATE_PROFILE_GOAL: updates weight/height/age OR shifts goal (e.g. 精實啲=fatloss, 變大隻=muscle, 維持=fitness) or experience. actionParams: {\"weightKg\":null,\"heightCm\":null,\"age\":null,\"goal\":\"fatloss|muscle|fitness|null\",\"experience\":null}\n"
         "- CUSTOMIZE_ROUTINE: adjusts routine for short time or avoiding equipment/movements (avoidEquipment uses [\"barbell\",\"dumbbell\",\"cable\",\"machine\",\"bodyweight\"]). actionParams: {\"targetDay\":null,\"targetMuscle\":null,\"timeMinutes\":null,\"maxExercises\":null,\"maxWorkingSets\":null,\"restSeconds\":null,\"avoidEquipment\":[],\"avoidExercises\":[],\"customLabel\":\"...\"}\n"
@@ -3323,14 +3323,36 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
         "- GENERAL_CHAT: pure greeting, chat, or declining PendingAction.\n"
         "CRITICAL OUTPUT STYLE: Always understand Cantonese/Mandarin/English input effortlessly, BUT ALWAYS write coachReply and Chinese text inside actionParams in STANDARD WRITTEN TRADITIONAL CHINESE / Mandarin (繁體中文國語書面語) unless user writes purely in English! Strictly FORBID Cantonese colloquial words such as 嘅/唔/咗/啲/係/冇/睇/點算/開波/搞掂/仲差/尋晚/依家/我地/好呀/咩/喇/呢款/嗰個, zero Simplified Chinese, no markdown, no technical jargon."
     )
+    recent_user_turns = [m['content'] for m in clean_hist if m.get('role') == 'user'][-3:]
+    rag_parts = [msg]
+    if has_pending or len(msg) <= 12:
+        if pending_action and pending_action.get('venue'):
+            rag_parts.append(str(pending_action['venue']))
+        if pending_label:
+            rag_parts.append(pending_label)
+        rag_parts.extend(recent_user_turns)
+    rag_query_text = " ".join([x for x in rag_parts if x])
+
     diet_rag_hits = []
     try:
-        diet_rag_hits = retrieve_rag_knowledge(msg, top_k=2, agent_role='DIET_AGENT') or []
+        diet_rag_hits = retrieve_rag_knowledge(rag_query_text, top_k=2, agent_role='DIET_AGENT') or []
     except Exception:
         diet_rag_hits = []
     menu_rag_line = (
         f"VerifiedStoreMenuRAG:{json.dumps([{'id': r.get('id'), 'title': r.get('title'), 'menu': r.get('recommendation')} for r in diet_rag_hits], ensure_ascii=False)}"
         if diet_rag_hits
+        else ""
+    )
+    rejected_list = []
+    if ptype == 'LOG_RECOMMENDED_MEAL' and pending_action:
+        if isinstance(pending_action.get('rejectedItems'), list):
+            rejected_list.extend(pending_action['rejectedItems'])
+        if pending_opts:
+            rejected_list.extend(pending_opts)
+    rejected_unique = list(dict.fromkeys([str(x) for x in rejected_list if x]))
+    rejected_line = (
+        f"RejectedUnavailableItems:{json.dumps(rejected_unique, ensure_ascii=False)}"
+        if rejected_unique
         else ""
     )
 
@@ -3341,6 +3363,7 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
         f"SavedRoutines:{json.dumps(saved_routines[:5], ensure_ascii=False)}" if saved_routines else "",
         f"StoreGear:{json.dumps(store_gear, ensure_ascii=False)}" if store_gear else "",
         menu_rag_line,
+        rejected_line,
         f"Recent:{hist_txt}",
         f"Msg:{msg}",
     ]

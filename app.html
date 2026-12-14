@@ -24231,7 +24231,9 @@ const JevIntentRouter = {
           title: activePending.title || activePending.payload?.routineName || '',
           routineId: activePending.payload?.routineId || null,
           routineName: activePending.payload?.routineName || activePending.title || '',
+          venue: activePending.payload?.venue || null,
           options: Array.isArray(activePending.payload?.options) ? activePending.payload.options.map(o => o.foodName) : null,
+          rejectedItems: Array.isArray(activePending.payload?.rejectedItems) ? activePending.payload.rejectedItems : null,
           gearId: activePending.payload?.gearId || null
         }
       : null;
@@ -26317,13 +26319,23 @@ const HoldOnAiCoach = {
       : (validLlmOpts.length === 1 ? [validLlmOpts[0], mealData.options[1]] : mealData.options);
     const [optA, optB] = finalOptions;
 
+    const prevPending = this.pendingAction;
+    const prevRejected = (prevPending && prevPending.type === 'LOG_RECOMMENDED_MEAL' && prevPending.payload)
+      ? [
+          ...(Array.isArray(prevPending.payload.rejectedItems) ? prevPending.payload.rejectedItems : []),
+          ...(Array.isArray(prevPending.payload.options) ? prevPending.payload.options.map(o => o.foodName).filter(Boolean) : [])
+        ]
+      : [];
+    const rejectedItems = [...new Set(prevRejected)].slice(-10);
+    const effectiveVenue = ap.venue || (prevPending?.payload?.venue || null);
+
     this.setPendingAction({
       type: 'LOG_RECOMMENDED_MEAL',
       title: `記帳 ${optA.foodName}`,
-      payload: { options: finalOptions, venue: ap.venue || null }
+      payload: { options: finalOptions, venue: effectiveVenue, rejectedItems }
     });
 
-    const venueTag = ap.venue ? ` · ${this.escapeTraceHtml(String(ap.venue))}` : '';
+    const venueTag = effectiveVenue ? ` · ${this.escapeTraceHtml(String(effectiveVenue))}` : '';
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(16,185,129,0.3);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">

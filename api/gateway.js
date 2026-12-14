@@ -512,15 +512,34 @@ async function handleCoachRoute(req, res) {
     const nutCtx = ctx.nutrition && typeof ctx.nutrition === 'object' ? ctx.nutrition : {};
     const savedRoutines = Array.isArray(ctx.savedRoutines) ? ctx.savedRoutines : [];
     const storeGear = Array.isArray(ctx.storeGear) ? ctx.storeGear : [];
+    const recentUserTurns = (Array.isArray(data.history) ? data.history : [])
+      .filter((m) => m && m.role === 'user' && (m.content || m.text))
+      .slice(-3)
+      .map((m) => String(m.content || m.text).trim());
+    const ragQueryParts = [msg];
+    if (hasPending || msg.length <= 12) {
+      if (pendingAction?.venue) ragQueryParts.push(String(pendingAction.venue));
+      if (pendingLabel) ragQueryParts.push(pendingLabel);
+      ragQueryParts.push(...recentUserTurns);
+    }
+    const ragQueryText = ragQueryParts.filter(Boolean).join(' ');
+
     const langHint = ctx.outputLang || 'auto';
     let dietRag = { results: [] };
     try {
-      dietRag = retrieveRagWithDiagnostics(msg, { agentRole: 'DIET_AGENT', topK: 2 });
+      dietRag = retrieveRagWithDiagnostics(ragQueryText, { agentRole: 'DIET_AGENT', topK: 2 });
     } catch {
       dietRag = { results: [] };
     }
     const menuRagText = (dietRag.results || []).length > 0
       ? `VerifiedStoreMenuRAG:${JSON.stringify(dietRag.results.map((r) => ({ id: r.id, title: r.title, menu: r.recommendation })))}`
+      : '';
+    const rejectedList = [
+      ...(Array.isArray(pendingAction?.rejectedItems) ? pendingAction.rejectedItems : []),
+      ...(Array.isArray(pendingAction?.options) ? pendingAction.options : []),
+    ].filter(Boolean);
+    const rejectedText = (ptype === 'LOG_RECOMMENDED_MEAL' && rejectedList.length > 0)
+      ? `RejectedUnavailableItems:${JSON.stringify([...new Set(rejectedList)])}`
       : '';
 
     const compactCtxLines = [
@@ -531,6 +550,7 @@ async function handleCoachRoute(req, res) {
       savedRoutines.length > 0 ? `SavedRoutines:${JSON.stringify(savedRoutines.slice(0, 6))}` : '',
       storeGear.length > 0 ? `StoreGear:${JSON.stringify(storeGear)}` : 'StoreGear:[{"id":"gear_wrist_wraps","name":"Reply 硬質穩定護腕","joint":"wrist"},{"id":"gear_lifting_straps","name":"高止滑防脫助力帶","joint":"grip"},{"id":"gear_knee_sleeves","name":"7mm 支撐級護膝","joint":"knee"},{"id":"gear_lifting_belt","name":"10mm 牛皮健力腰帶","joint":"lowerBack"}]',
       menuRagText,
+      rejectedText,
       `PendingAction:${pendingStr}`,
     ].filter(Boolean).join('\n');
 
@@ -543,7 +563,7 @@ async function handleCoachRoute(req, res) {
       '2. CONFIRM_START_WORKOUT: ONLY when PendingAction is START_RECOMMENDED_ROUTINE and user confirms starting now.',
       '3. CONFIRM_PENDING_ACTION: ONLY when PendingAction is active (other than START_RECOMMENDED_ROUTINE) and user agrees/picks an option/asks to apply/log/view it. actionParams: {"selectedOptionIndex":0_or_1_or_null,"addToCart":boolean}. If user declines/defers, output GENERAL_CHAT.',
       '4. FINISH_WORKOUT: ONLY when WorkoutStatus is ACTIVE and user wants to finish/wrap up the entire session (e.g. 收工/埋單/練完). actionParams: {"wantsNutritionNext":true}',
-      '5. NUTRITION_RECOMMEND_MEAL: asks remaining calorie/protein room AND/OR what to eat/buy at any venue/cuisine (茶餐廳/7-11/小七/7仔/全家/麥當勞/壽司/宵夜 etc). Default region is Taiwan (台灣門市). For 7-11/小七/7仔/全家/超商 queries, ONLY pick and combine real Taiwan store items from VerifiedStoreMenuRAG (e.g. 21Plus 雞胸肉, 統一陽光無糖高纖豆漿, 茶葉蛋, 石安牧場香滷蛋白丁, 現蒸地瓜, 雙蔬鮪魚御飯糰, 健康志向鮮蔬烤雞便當) — NEVER use Hong Kong brands like 7-SELECT or 維他奶, and NEVER invent non-existent items! Respect dietRestrictions! actionParams: {"venue":"...","mealType":"dinner|lunch|snack|breakfast","options":[{"label":"方案 A","foodName":"...","calories":420,"protein":38,"carbs":35,"fat":12},{"label":"方案 B","foodName":"...","calories":360,"protein":34,"carbs":28,"fat":10}]}',
+      '5. NUTRITION_RECOMMEND_MEAL: asks remaining calorie/protein room, asks what to eat/buy at any venue (茶餐廳/7-11/小七/7仔/全家/麥當勞/壽司/宵夜 etc), OR says previous meal options are unavailable ("沒有呢"/"都沒有"/"賣完了"/"換別的"). Default region is Taiwan (台灣門市). ONLY pick and combine real Taiwan items from VerifiedStoreMenuRAG — NEVER invent items (e.g. NEVER 里肌豬肉蛋吐司/紐奧良雞腿飯糰/希臘優格) and NEVER use HK brands (7-SELECT/維他奶). STRICT ANTI-REPETITION: When user says options are unavailable ("沒有呢"/"都沒有"), DO NOT repeat ANY brand, dish, or main protein already in RejectedUnavailableItems or PendingAction.options! Switch to completely different shelf categories from VerifiedStoreMenuRAG (e.g. 鹽味毛豆莢, 關東煮板豆腐＋白蘿蔔＋黑輪, 現蒸地瓜, 光泉低脂鮮乳, 統一AB無加糖優酪乳, 石安牧場蛋沙拉三明治, 雙蔬鮪魚御飯糰, 大成嫩雞胸). If 4+ combos were already rejected, briefly ask in coachReply what items they currently see on the shelf. actionParams: {"venue":"...","mealType":"dinner|lunch|snack|breakfast","options":[{"label":"方案 A","foodName":"...","calories":420,"protein":38,"carbs":35,"fat":12},{"label":"方案 B","foodName":"...","calories":360,"protein":34,"carbs":28,"fat":10}]}',
       '6. RECOVERY_DELOAD_PLAN: reports poor sleep/all-nighter/fatigue AND still wants a lighter/safe workout today (not refusing). Infer proportional weightScale (0.65-0.90) & dropSets (1-2). actionParams: {"sleepHours":4,"quality":2,"weightScale":0.8,"dropSets":1,"restSeconds":150,"reason":"..."}',
       '7. UPDATE_PROFILE_GOAL: states new weight/height/age OR wants to shift goal (e.g. 精實啲/收身=fatloss, 變大隻=muscle, 維持=fitness) or experience. actionParams: {"weightKg":number_or_null,"heightCm":number_or_null,"age":number_or_null,"goal":"fatloss|muscle|fitness|null","experience":"beginner|intermediate|advanced|null"}',
       '8. CUSTOMIZE_ROUTINE: wants today/specific routine adapted for short time or avoiding equipment/movements (唔好用槓鈴/barbell, 冇深蹲架, etc). avoidEquipment must use exact codes from ["barbell","dumbbell","cable","machine","bodyweight"]. actionParams: {"targetDay":number_or_null,"targetMuscle":"chest|back|legs|upper|lower|null","timeMinutes":number_or_null,"maxExercises":number_or_null,"maxWorkingSets":number_or_null,"restSeconds":number_or_null,"avoidEquipment":[],"avoidExercises":[],"customLabel":"..."}',
