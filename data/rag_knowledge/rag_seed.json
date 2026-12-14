@@ -313,5 +313,80 @@
       "priority": 0.92,
       "lastModified": "2026-12-04T00:00:00Z"
     }
+  },
+  {
+    "id": "diet_711_tw_high_protein",
+    "uri": "kb://sports-science/seed/diet_711_tw_high_protein",
+    "topic": "7-ELEVEN 台灣超商真實高蛋白菜單",
+    "title": "台灣 7-11 真實高蛋白商品與營養標示（21Plus／豆漿／茶葉蛋／御飯糰）",
+    "keywords": ["7-11", "711", "7-eleven", "7仔", "小七", "超商", "便利商店", "便利店", "21plus", "雞胸肉", "無糖豆漿", "茶葉蛋", "蛋白丁", "御飯糰", "地瓜", "健康志向", "補蛋白", "高蛋白"],
+    "memory_triggers": ["fast_food_habit"],
+    "recommendation": "台灣 7-11 真實販售高蛋白品項：21Plus 泰式檸檬雞胸（121 kcal／蛋白 24.5g／碳水 2g／脂 1.5g）、21Plus 椒麻雞胸肉（117 kcal／蛋白 23.6g／碳水 2g／脂 1.5g）、21Plus 香草／黑胡椒雞胸條（120 kcal／蛋白 22g／碳水 3g／脂 2g）、統一陽光無糖高纖豆漿 450ml（160 kcal／蛋白 15.5g／碳水 14g／脂 6g）、石安牧場香滷蛋白丁（33 kcal／蛋白 6.6g／碳水 1g／脂 0g）、茶葉蛋單顆（75 kcal／蛋白 6.5g／碳水 1g／脂 5g）、7-ELEVEN 雙蔬鮪魚御飯糰（221 kcal／蛋白 5g／碳水 36g／脂 6g）、現蒸／烤地瓜約 150g（190 kcal／蛋白 2.5g／碳水 42g／脂 0.5g）、健康志向鮮蔬烤雞便當（480 kcal／蛋白 30g／碳水 62g／脂 11g）、機能高蛋白飲無加糖／低糖版（150 kcal／蛋白 20g／碳水 12g／脂 3g）。禁止虛構紐奧良雞腿飯糰、雙蛋雞絲飯糰等不存在商品。",
+    "source": "7-ELEVEN（統一超商）台灣門市實售高蛋白商品營養標示清單",
+    "annotations": {
+      "audience": ["DIET_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.96,
+      "lastModified": "2026-12-14T00:00:00Z"
+    }
+  },
+  {
+    "id": "diet_711_hk_7select",
+    "uri": "kb://sports-science/seed/diet_711_hk_7select",
+    "topic": "7-Eleven 香港 7-SELECT 真實高蛋白菜單",
+    "title": "香港 7-11（7仔）7-SELECT 真實高蛋白商品與營養標示",
+    "keywords": ["7-11", "711", "7-eleven", "7仔", "7-select", "7select", "便利店", "超商", "雞胸肉", "溫泉蛋", "溏心蛋", "維他奶", "無糖豆漿", "御飯糰", "豆腐棒", "沙拉", "補蛋白", "食咩好"],
+    "memory_triggers": ["fast_food_habit"],
+    "recommendation": "香港 7-Eleven（7仔）門市真實高蛋白品項：7-SELECT 即食雞胸肉原味／香蒜／香草／麻油（115 kcal／蛋白 22g／碳水 2g／脂 2g）、7-SELECT 溫泉蛋／溏心蛋單顆（75 kcal／蛋白 6.5g／碳水 1g／脂 5g）、7-SELECT 鮭魚／鮪魚御飯糰（210 kcal／蛋白 6.5g／碳水 34g／脂 5g）、7-SELECT 豆腐棒／鮭魚蛋白棒（105 kcal／蛋白 10g／碳水 8g／脂 3g）、維他奶無糖豆漿 375ml（110 kcal／蛋白 9.5g／碳水 5g／脂 5g）、7-SELECT 雞胸沙拉／蔬菜杯（165 kcal／蛋白 18g／碳水 10g／脂 5g）。經典高蛋白搭配為「7-SELECT 即食雞胸肉＋維他奶無糖豆漿＋溫泉蛋 2 顆」。",
+    "source": "香港 7-Eleven 7-SELECT 健食及 1+7 營養標籤實售品項",
+    "annotations": {
+      "audience": ["DIET_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.96,
+      "lastModified": "2026-12-14T00:00:00Z"
+    }
+  },
+  {
+    "id": "diet_familymart_tw",
+    "uri": "kb://sports-science/seed/diet_familymart_tw",
+    "topic": "全家 FamilyMart 真實高蛋白菜單",
+    "title": "全家便利商店真實高蛋白商品與營養標示（舒肥雞胸／義美豆漿／夯番薯）",
+    "keywords": ["全家", "familymart", "超商", "便利商店", "舒肥雞胸", "義美豆漿", "夯番薯", "茶葉蛋", "三角飯糰", "健康志向", "烤雞蛋白餐盒"],
+    "memory_triggers": ["fast_food_habit"],
+    "recommendation": "台灣全家便利商店（FamilyMart）真實高蛋白品項：大成／野人舒食舒肥雞胸肉（120 kcal／蛋白 23g／碳水 2g／脂 2g）、義美無糖厚濃豆漿 400ml（175 kcal／蛋白 15g／碳水 10g／脂 8g）、夯番薯約 150g（190 kcal／蛋白 2.5g／碳水 42g／脂 0.5g）、茶葉蛋單顆（75 kcal／蛋白 6.5g／碳水 1g／脂 5g）、鮭魚／鮪魚三角飯糰（210 kcal／蛋白 6g／碳水 35g／脂 5g）、全家健康志向烤雞蛋白餐盒（460 kcal／蛋白 32g／碳水 56g／脂 11g）。",
+    "source": "台灣全家便利商店（FamilyMart）門市實售高蛋白商品營養標示",
+    "annotations": {
+      "audience": ["DIET_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.94,
+      "lastModified": "2026-12-14T00:00:00Z"
+    }
+  },
+  {
+    "id": "diet_mcdonalds_tw_hk",
+    "uri": "kb://sports-science/seed/diet_mcdonalds_tw_hk",
+    "topic": "麥當勞真實減脂／高蛋白選餐菜單",
+    "title": "麥當勞真實高蛋白與低脂配餐標示（嫩煎雞腿堡／四季沙拉）",
+    "keywords": ["麥當勞", "mcdonald", "速食", "嫩煎雞腿堡", "四季沙拉", "去皮麥脆雞腿", "無糖綠茶", "外食"],
+    "memory_triggers": ["fast_food_habit"],
+    "recommendation": "麥當勞真實相對均衡高蛋白品項：嫩煎雞腿堡（389 kcal／蛋白 25g／碳水 43g／脂 13g）、去皮麥脆雞腿單塊（220 kcal／蛋白 22g／碳水 8g／脂 11g）、四季沙拉和風／不加醬（55 kcal／蛋白 2g／碳水 9g／脂 1g）、無糖綠茶或美式黑咖啡（0 kcal）。建議以嫩煎雞腿堡搭配四季沙拉與無糖茶飲控制總熱量在 450 大卡內。",
+    "source": "台灣與香港麥當勞官方公開營養標示參考",
+    "annotations": {
+      "audience": ["DIET_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.94,
+      "lastModified": "2026-12-14T00:00:00Z"
+    }
+  },
+  {
+    "id": "diet_hk_cha_chaan_teng",
+    "uri": "kb://sports-science/seed/diet_hk_cha_chaan_teng",
+    "topic": "港式茶餐廳真實高蛋白點餐菜單",
+    "title": "茶餐廳真實高蛋白控卡餐點建議（白切雞飯／鮮茄牛肉通粉／蒸水蛋）",
+    "keywords": ["茶餐廳", "港式", "白切雞飯", "鮮茄牛肉通粉", "蒸水蛋", "走油", "少飯", "去皮", "餐廳"],
+    "memory_triggers": ["fast_food_habit"],
+    "recommendation": "港式茶餐廳真實高蛋白且易控油點法：白切雞飯去皮少飯走油（約 540 kcal／蛋白 44g／碳水 55g／脂 14g）、鮮茄牛肉通粉配水煮蛋或少油煎蛋（約 510 kcal／蛋白 36g／碳水 56g／脂 14g）、肉碎蒸水蛋配少飯與燙青菜走油（約 490 kcal／蛋白 34g／碳水 52g／脂 15g）。點餐時固定要求「少飯、去皮、走油、醬汁另上」。",
+    "source": "香港常見茶餐廳營養師外食點餐實務指南",
+    "annotations": {
+      "audience": ["DIET_AGENT", "SUPERVISOR_AGENT"],
+      "priority": 0.93,
+      "lastModified": "2026-12-14T00:00:00Z"
+    }
   }
 ]

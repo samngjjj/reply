@@ -2403,6 +2403,10 @@ _RAG_SYNONYM_EXPANSION = [
     (r'唔夠瞓|瞓唔夠|睡不夠|沒睡好|睡眠|失眠|sleep|insomnia', ['睡不夠', '睡眠', '恢復', '失眠']),
     (r'蛋白質|蛋白|protein|乳清|雞胸', ['蛋白質', '飲食', '外食', '恢復']),
     (r'爆卡|外食|麥當勞|速食|飲食|熱量|diet|calor', ['外食', '蛋白質', '恢復', '麥當勞']),
+    (r'7仔|7-?11|7-?eleven|小七|超商|便利店|便利商店', ['711', '7-11', '7-eleven', '7仔', '超商', '便利店', '便利商店', '7-select', '21plus', '雞胸肉', '無糖豆漿', '茶葉蛋']),
+    (r'全家|family\s*mart', ['全家', 'familymart', '超商', '便利商店', '夯番薯', '舒肥雞胸', '義美豆漿']),
+    (r'茶餐廳|港式', ['茶餐廳', '港式', '白切雞飯', '鮮茄牛肉通粉', '蒸水蛋']),
+    (r'麥當勞|mcdonald', ['麥當勞', '嫩煎雞腿堡', '四季沙拉', '去皮麥脆雞腿']),
     (r'深蹲|蹲|屁股眨眼|腳跟|squat', ['深蹲', '屁股眨眼', '舉重鞋', '護膝', 'squat']),
     (r'硬舉|直膝|rdl|deadlift', ['硬舉', '傳統硬舉', '相撲硬舉', 'rdl', '羅馬尼亞', 'deadlift']),
     (r'腿推|蹬腿|leg\s*press', ['腿推', '腿部推舉', '腳位']),
@@ -3307,7 +3311,7 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
         "- CONFIRM_PENDING_ACTION: ONLY when PendingAction is active (other than START_RECOMMENDED_ROUTINE) and user confirms/picks option/applies/views it. actionParams: {\"selectedOptionIndex\":0_or_1_or_null,\"addToCart\":false}. If declining/deferring, output GENERAL_CHAT.\n"
         "- RECOMMEND_ROUTINE: wants coach to recommend/pick a full multi-day workout routine.\n"
         "- FINISH_WORKOUT: ONLY when State is ACTIVE and user wants to wrap up/finish the whole workout session. actionParams: {\"wantsNutritionNext\":true}\n"
-        "- NUTRITION_RECOMMEND_MEAL: asks remaining calories/protein AND/OR what to eat at any venue (茶餐廳/7-11/麥當勞/壽司/宵夜 etc). Dynamically generate 2 realistic meal options respecting dietRestrictions! actionParams: {\"venue\":\"...\",\"mealType\":\"dinner|lunch|snack|breakfast\",\"options\":[{\"label\":\"方案 A\",\"foodName\":\"...\",\"calories\":420,\"protein\":38,\"carbs\":35,\"fat\":12},{\"label\":\"方案 B\",\"foodName\":\"...\",\"calories\":360,\"protein\":34,\"carbs\":28,\"fat\":10}]}\n"
+        "- NUTRITION_RECOMMEND_MEAL: asks remaining calories/protein AND/OR what to eat at any venue (茶餐廳/7-11/7仔/全家/麥當勞/壽司/宵夜 etc). STRICT MENU GROUNDING: Whenever VerifiedStoreMenuRAG is provided in context, you MUST ONLY select and combine real product names listed in VerifiedStoreMenuRAG with accurately summed macros — NEVER invent non-existent convenience-store items! Respect dietRestrictions! actionParams: {\"venue\":\"...\",\"mealType\":\"dinner|lunch|snack|breakfast\",\"options\":[{\"label\":\"方案 A\",\"foodName\":\"...\",\"calories\":420,\"protein\":38,\"carbs\":35,\"fat\":12},{\"label\":\"方案 B\",\"foodName\":\"...\",\"calories\":360,\"protein\":34,\"carbs\":28,\"fat\":10}]}\n"
         "- RECOVERY_DELOAD_PLAN: reports poor sleep/all-nighter/fatigue AND still wants a lighter/safe workout today (not refusing). Infer proportional weightScale (0.65-0.90) & dropSets (1-2). actionParams: {\"sleepHours\":4,\"quality\":2,\"weightScale\":0.8,\"dropSets\":1,\"restSeconds\":150,\"reason\":\"...\"}\n"
         "- UPDATE_PROFILE_GOAL: updates weight/height/age OR shifts goal (e.g. 精實啲=fatloss, 變大隻=muscle, 維持=fitness) or experience. actionParams: {\"weightKg\":null,\"heightCm\":null,\"age\":null,\"goal\":\"fatloss|muscle|fitness|null\",\"experience\":null}\n"
         "- CUSTOMIZE_ROUTINE: adjusts routine for short time or avoiding equipment/movements (avoidEquipment uses [\"barbell\",\"dumbbell\",\"cable\",\"machine\",\"bodyweight\"]). actionParams: {\"targetDay\":null,\"targetMuscle\":null,\"timeMinutes\":null,\"maxExercises\":null,\"maxWorkingSets\":null,\"restSeconds\":null,\"avoidEquipment\":[],\"avoidExercises\":[],\"customLabel\":\"...\"}\n"
@@ -3319,12 +3323,24 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
         "- GENERAL_CHAT: pure greeting, chat, or declining PendingAction.\n"
         "CRITICAL OUTPUT STYLE: Always understand Cantonese/Mandarin/English input effortlessly, BUT ALWAYS write coachReply and Chinese text inside actionParams in STANDARD WRITTEN TRADITIONAL CHINESE / Mandarin (繁體中文國語書面語) unless user writes purely in English! Strictly FORBID Cantonese colloquial words such as 嘅/唔/咗/啲/係/冇/睇/點算/開波/搞掂/仲差/尋晚/依家/我地/好呀/咩/喇/呢款/嗰個, zero Simplified Chinese, no markdown, no technical jargon."
     )
+    diet_rag_hits = []
+    try:
+        diet_rag_hits = retrieve_rag_knowledge(msg, top_k=2, agent_role='DIET_AGENT') or []
+    except Exception:
+        diet_rag_hits = []
+    menu_rag_line = (
+        f"VerifiedStoreMenuRAG:{json.dumps([{'id': r.get('id'), 'title': r.get('title'), 'menu': r.get('recommendation')} for r in diet_rag_hits], ensure_ascii=False)}"
+        if diet_rag_hits
+        else ""
+    )
+
     ctx_lines = [
         f"Lang:{lang_hint} State:{workout_status} PendingAction:{pending_str}",
         f"User:{json.dumps({'goal': user_ctx.get('goal', 'muscle'), 'weight': user_ctx.get('weight', 70), 'dietRestrictions': user_ctx.get('dietRestrictions', [])}, ensure_ascii=False)}",
         f"Nutrition:{json.dumps({'remainCal': nut_ctx.get('remainingCalories', 600), 'proteinGap': nut_ctx.get('proteinGap', 45)}, ensure_ascii=False)}",
         f"SavedRoutines:{json.dumps(saved_routines[:5], ensure_ascii=False)}" if saved_routines else "",
         f"StoreGear:{json.dumps(store_gear, ensure_ascii=False)}" if store_gear else "",
+        menu_rag_line,
         f"Recent:{hist_txt}",
         f"Msg:{msg}",
     ]

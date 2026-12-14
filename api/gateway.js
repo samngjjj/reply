@@ -513,6 +513,15 @@ async function handleCoachRoute(req, res) {
     const savedRoutines = Array.isArray(ctx.savedRoutines) ? ctx.savedRoutines : [];
     const storeGear = Array.isArray(ctx.storeGear) ? ctx.storeGear : [];
     const langHint = ctx.outputLang || 'auto';
+    let dietRag = { results: [] };
+    try {
+      dietRag = retrieveRagWithDiagnostics(msg, { agentRole: 'DIET_AGENT', topK: 2 });
+    } catch {
+      dietRag = { results: [] };
+    }
+    const menuRagText = (dietRag.results || []).length > 0
+      ? `VerifiedStoreMenuRAG:${JSON.stringify(dietRag.results.map((r) => ({ id: r.id, title: r.title, menu: r.recommendation })))}`
+      : '';
 
     const compactCtxLines = [
       `LanguagePref:${langHint} (CRITICAL OUTPUT STYLE: Always understand Cantonese/Mandarin/English input effortlessly, BUT ALWAYS output coachReply and all Chinese text in actionParams in STANDARD WRITTEN TRADITIONAL CHINESE / Taiwan Mandarin (繁體中文國語書面語) unless user writes purely in English! Strictly FORBID Cantonese colloquial words such as 嘅、唔、咗、啲、係、冇、睇、點算、開波、搞掂、仲差、尋晚、依家、我地、好呀、咩、喇、呢款、嗰個, and strictly FORBID Simplified Chinese!)`,
@@ -521,6 +530,7 @@ async function handleCoachRoute(req, res) {
       `WorkoutStatus:${workoutStatus}${exName}`,
       savedRoutines.length > 0 ? `SavedRoutines:${JSON.stringify(savedRoutines.slice(0, 6))}` : '',
       storeGear.length > 0 ? `StoreGear:${JSON.stringify(storeGear)}` : 'StoreGear:[{"id":"gear_wrist_wraps","name":"Reply 硬質穩定護腕","joint":"wrist"},{"id":"gear_lifting_straps","name":"高止滑防脫助力帶","joint":"grip"},{"id":"gear_knee_sleeves","name":"7mm 支撐級護膝","joint":"knee"},{"id":"gear_lifting_belt","name":"10mm 牛皮健力腰帶","joint":"lowerBack"}]',
+      menuRagText,
       `PendingAction:${pendingStr}`,
     ].filter(Boolean).join('\n');
 
@@ -533,7 +543,7 @@ async function handleCoachRoute(req, res) {
       '2. CONFIRM_START_WORKOUT: ONLY when PendingAction is START_RECOMMENDED_ROUTINE and user confirms starting now.',
       '3. CONFIRM_PENDING_ACTION: ONLY when PendingAction is active (other than START_RECOMMENDED_ROUTINE) and user agrees/picks an option/asks to apply/log/view it. actionParams: {"selectedOptionIndex":0_or_1_or_null,"addToCart":boolean}. If user declines/defers, output GENERAL_CHAT.',
       '4. FINISH_WORKOUT: ONLY when WorkoutStatus is ACTIVE and user wants to finish/wrap up the entire session (e.g. 收工/埋單/練完). actionParams: {"wantsNutritionNext":true}',
-      '5. NUTRITION_RECOMMEND_MEAL: asks remaining calorie/protein room AND/OR what to eat/buy at any venue/cuisine (茶餐廳/7-11/麥當勞/壽司/宵夜 etc). Dynamically create 2 realistic, respectful meal options matching their venue, craving & dietRestrictions! actionParams: {"venue":"...","mealType":"dinner|lunch|snack|breakfast","options":[{"label":"方案 A","foodName":"...","calories":420,"protein":38,"carbs":35,"fat":12},{"label":"方案 B","foodName":"...","calories":360,"protein":34,"carbs":28,"fat":10}]}',
+      '5. NUTRITION_RECOMMEND_MEAL: asks remaining calorie/protein room AND/OR what to eat/buy at any venue/cuisine (茶餐廳/7-11/7仔/全家/麥當勞/壽司/宵夜 etc). STRICT MENU GROUNDING: Whenever VerifiedStoreMenuRAG is provided in context, you MUST ONLY pick and combine real product names listed in VerifiedStoreMenuRAG with accurately summed calories/protein/carbs/fat — NEVER invent non-existent store items (e.g., never fabricate 紐奧良雞腿飯糰 or 希臘優格 for 7-Eleven)! Respect dietRestrictions! actionParams: {"venue":"...","mealType":"dinner|lunch|snack|breakfast","options":[{"label":"方案 A","foodName":"...","calories":420,"protein":38,"carbs":35,"fat":12},{"label":"方案 B","foodName":"...","calories":360,"protein":34,"carbs":28,"fat":10}]}',
       '6. RECOVERY_DELOAD_PLAN: reports poor sleep/all-nighter/fatigue AND still wants a lighter/safe workout today (not refusing). Infer proportional weightScale (0.65-0.90) & dropSets (1-2). actionParams: {"sleepHours":4,"quality":2,"weightScale":0.8,"dropSets":1,"restSeconds":150,"reason":"..."}',
       '7. UPDATE_PROFILE_GOAL: states new weight/height/age OR wants to shift goal (e.g. 精實啲/收身=fatloss, 變大隻=muscle, 維持=fitness) or experience. actionParams: {"weightKg":number_or_null,"heightCm":number_or_null,"age":number_or_null,"goal":"fatloss|muscle|fitness|null","experience":"beginner|intermediate|advanced|null"}',
       '8. CUSTOMIZE_ROUTINE: wants today/specific routine adapted for short time or avoiding equipment/movements (唔好用槓鈴/barbell, 冇深蹲架, etc). avoidEquipment must use exact codes from ["barbell","dumbbell","cable","machine","bodyweight"]. actionParams: {"targetDay":number_or_null,"targetMuscle":"chest|back|legs|upper|lower|null","timeMinutes":number_or_null,"maxExercises":number_or_null,"maxWorkingSets":number_or_null,"restSeconds":number_or_null,"avoidEquipment":[],"avoidExercises":[],"customLabel":"..."}',

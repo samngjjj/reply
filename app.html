@@ -26219,11 +26219,11 @@ const HoldOnAiCoach = {
     const noDairy = /乳糖|dairy/i.test(restText);
 
     const optA = isVeg
-      ? { label: '方案 A', foodName: '7-11 板豆腐＋無糖高纖豆漿＋茶葉蛋', calories: 380, protein: 34, carbs: 20, fat: 14, mealType: 'dinner' }
-      : { label: '方案 A', foodName: '7-11 舒肥雞胸肉＋無糖高纖豆漿＋溫泉蛋', calories: 390, protein: 46, carbs: 14, fat: 12, mealType: 'dinner' };
+      ? { label: '方案 A', foodName: '統一陽光無糖高纖豆漿＋茶葉蛋 2 顆＋現蒸地瓜（約 150g）', calories: 500, protein: 29, carbs: 58, fat: 16, mealType: 'dinner' }
+      : { label: '方案 A', foodName: '21Plus 泰式檸檬雞胸＋統一陽光無糖高纖豆漿＋茶葉蛋', calories: 356, protein: 46, carbs: 17, fat: 13, mealType: 'dinner' };
     const optB = noDairy
-      ? { label: '方案 B', foodName: '超商雙蛋雞絲飯糰＋無糖烏龍茶', calories: 420, protein: 28, carbs: 52, fat: 9, mealType: 'dinner' }
-      : { label: '方案 B', foodName: '希臘無糖優格＋分離乳清蛋白飲', calories: 290, protein: 38, carbs: 18, fat: 5, mealType: 'snack' };
+      ? { label: '方案 B', foodName: '21Plus 椒麻雞胸肉＋茶葉蛋 2 顆＋無糖綠茶', calories: 267, protein: 37, carbs: 4, fat: 12, mealType: 'dinner' }
+      : { label: '方案 B', foodName: '7-SELECT 即食雞胸肉＋雙蔬鮪魚御飯糰＋石安牧場香滷蛋白丁', calories: 369, protein: 34, carbs: 39, fat: 8, mealType: 'dinner' };
     return { gapP, remainCal, sum, options: [optA, optB] };
   },
 
