@@ -3066,6 +3066,13 @@ def sanitize_coach_reply(raw_reply: str, lang_key: str = 'zh') -> str:
 VALID_SEMANTIC_INTENTS = {
     'RECOMMEND_ROUTINE',
     'CONFIRM_START_WORKOUT',
+    'CONFIRM_PENDING_ACTION',
+    'FINISH_WORKOUT',
+    'NUTRITION_RECOMMEND_MEAL',
+    'RECOVERY_DELOAD_PLAN',
+    'UPDATE_PROFILE_GOAL',
+    'CUSTOMIZE_ROUTINE',
+    'STORE_GEAR_RECOMMEND',
     'CREATE_WORKOUT',
     'MODIFY_ACTIVE_WORKOUT',
     'LOG_MEAL',
@@ -3080,9 +3087,9 @@ def resolve_workout_day_state(intent: str, runtime_context: dict) -> str:
     in_workout = bool(workout.get('inWorkout'))
     if intent == 'SKIP_OR_REST':
         return 'REST_OR_SKIPPED'
-    if in_workout:
+    if in_workout and intent != 'FINISH_WORKOUT':
         return 'ACTIVE'
-    if intent in ('CREATE_WORKOUT', 'MODIFY_ACTIVE_WORKOUT', 'RECOMMEND_ROUTINE', 'CONFIRM_START_WORKOUT'):
+    if intent in ('CREATE_WORKOUT', 'MODIFY_ACTIVE_WORKOUT', 'RECOMMEND_ROUTINE', 'CONFIRM_START_WORKOUT', 'RECOVERY_DELOAD_PLAN', 'CUSTOMIZE_ROUTINE'):
         return 'SCHEDULED'
     return 'NONE'
 
@@ -3095,18 +3102,30 @@ def intent_to_agent_routing(semantic: dict) -> dict:
     conf = float((semantic or {}).get('confidence') or 0.75)
     conf = max(0.0, min(1.0, round(conf, 2)))
 
-    if intent == 'RECOMMEND_ROUTINE':
-        route = 'TRAINING_AGENT'
+    if intent in ('RECOMMEND_ROUTINE', 'RECOVERY_DELOAD_PLAN'):
+        route = 'TRAINING_AGENT' if intent == 'RECOMMEND_ROUTINE' else 'RECOVERY_AGENT'
         involved = ['recovery', 'training']
-    elif intent == 'CONFIRM_START_WORKOUT':
+    elif intent in ('CONFIRM_START_WORKOUT', 'CUSTOMIZE_ROUTINE'):
         route = 'TRAINING_AGENT'
         involved = ['training']
+    elif intent == 'CONFIRM_PENDING_ACTION':
+        route = 'SUPERVISOR_AGENT'
+        involved = ['training']
+    elif intent == 'FINISH_WORKOUT':
+        route = 'TRAINING_AGENT'
+        involved = ['training', 'nutrition']
+    elif intent in ('NUTRITION_RECOMMEND_MEAL', 'LOG_MEAL'):
+        route = 'NUTRITION_AGENT'
+        involved = ['nutrition']
+    elif intent == 'UPDATE_PROFILE_GOAL':
+        route = 'SUPERVISOR_AGENT'
+        involved = ['nutrition', 'training']
+    elif intent == 'STORE_GEAR_RECOMMEND':
+        route = 'SUPERVISOR_AGENT'
+        involved = ['recovery', 'training']
     elif intent in ('CREATE_WORKOUT', 'MODIFY_ACTIVE_WORKOUT'):
         route = 'SUPERVISOR_AGENT'
         involved = ['recovery', 'training']
-    elif intent == 'LOG_MEAL':
-        route = 'NUTRITION_AGENT'
-        involved = ['nutrition']
     elif intent == 'SKIP_OR_REST':
         route = 'RECOVERY_AGENT'
         involved = ['recovery']
@@ -3128,14 +3147,65 @@ def intent_to_agent_routing(semantic: dict) -> dict:
     return out
 
 
-def _fallback_semantic_intent(msg: str, pending_action: dict = None) -> dict:
+_DECLINE_PENDING_RE = re.compile(
+    r'唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel',
+    re.I,
+)
+_CONFIRM_PENDING_RE = re.compile(
+    r'^(?:(?:yes|yeah|yep|yup|ok|okay|sure|go|start|係|好|好呀|好啊|可以|得|得呀|開始|開波|即刻|馬上|現在|依家|來吧|嚟啦|沒問題|無問題|當然|確認|套用|記落去|記低|存檔|睇下|睇吓|去睇|帶我去|加入|方案\s*[ABab12]|第一|第二|gogo|let\'?s\s*go)[\s,，!！?？。.]*){1,5}$'
+    r'|開始訓練|依家開始|現在開始|即刻開始|馬上開始|開波|確認套用|確認存檔|記方案|記落去|記低|照咁樣|就這樣|就咁|加入清單|帶我去|去睇|go\s+ahead|let\'?s\s*go',
+    re.I,
+)
+
+
+def _fallback_semantic_intent(msg: str, pending_action: dict = None, workout: dict = None) -> dict:
     t = str(msg or '').strip()
-    is_pending_start = isinstance(pending_action, dict) and pending_action.get('type') == 'START_RECOMMENDED_ROUTINE'
-    if is_pending_start:
-        if re.search(r'唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel', t, re.I):
+    ptype = pending_action.get('type') if isinstance(pending_action, dict) else None
+    if ptype:
+        if _DECLINE_PENDING_RE.search(t):
             return intent_to_agent_routing({'intent': 'GENERAL_CHAT', 'confidence': 0.92})
-        if re.search(r'^(?:(?:yes|yeah|yep|yup|ok|okay|sure|go|start|係|好|好呀|好啊|可以|得|得呀|開始|開波|即刻|馬上|現在|依家|來吧|嚟啦|沒問題|無問題|當然|gogo|let\'?s\s*go)[\s,，!！?？。.]*){1,4}$|開始訓練|依家開始|現在開始|即刻開始|馬上開始|開波|go\s+ahead|let\'?s\s*go', t, re.I):
-            return intent_to_agent_routing({'intent': 'CONFIRM_START_WORKOUT', 'confidence': 0.95})
+        if _CONFIRM_PENDING_RE.search(t):
+            c_intent = 'CONFIRM_START_WORKOUT' if ptype == 'START_RECOMMENDED_ROUTINE' else 'CONFIRM_PENDING_ACTION'
+            return intent_to_agent_routing({'intent': c_intent, 'confidence': 0.95})
+
+    in_workout = bool((workout or {}).get('inWorkout'))
+    if in_workout and re.search(r'(?:收工|結束訓練|完成訓練|練完(?:了|啦|喇)|操完(?:了|啦|喇)|不練了|唔操住|finish\s*workout|end\s*workout|done\s*(?:working\s*out|training))', t, re.I) and not re.search(r'(?:這組|呢組|一組|該組)', t):
+        return intent_to_agent_routing({'intent': 'FINISH_WORKOUT', 'confidence': 0.94})
+
+    if (
+        re.search(r'(?:上磅|體重|重咗|瘦咗|改做|改為|改成|調到|weight)\D{0,8}\d{2,3}(?:\.\d)?\s*(?:kg|公斤)', t, re.I)
+        or re.search(r'(?:轉(?:做|成|為)?|改成|換成|switch\s*to)\s*(?:減脂|增肌|維持|塑形|fat\s*loss|cut|bulk)', t, re.I)
+        or (re.search(r'(?:轉|改|換|調|想|要)', t) and re.search(r'(?:減脂|增肌|維持).*(?:期|目標|個月|週|一個月)', t))
+    ):
+        return intent_to_agent_routing({'intent': 'UPDATE_PROFILE_GOAL', 'confidence': 0.93})
+
+    if (
+        re.search(r'(?:得|只有|剩|only\s*have)\s*(?:半個?鐘|半小時|[1-4]?\d\s*(?:分鐘|min))', t, re.I)
+        or (re.search(r'(?:有人用|冇器材|沒器材|無器材|冇|沒有)\s*(?:深蹲架|槓鈴|啞鈴|滑輪|器械|barbell|rack|dumbbell)', t, re.I) and re.search(r'(?:操|練|課表|計畫|計劃|day|routine|workout|執|改|換)', t, re.I))
+        or re.search(r'(?:執一執|縮短|精簡|改一改|魔改|客製|調整)\s*(?:day\s*\d|課表|訓練|今日)', t, re.I)
+    ):
+        return intent_to_agent_routing({'intent': 'CUSTOMIZE_ROUTINE', 'confidence': 0.93})
+
+    if (
+        re.search(r'(?:(?:瞓|睡|sleep).{0,10}[2-5](?:\.\d)?\s*(?:個鐘|小時|hr)|沒睡好|唔夠瞓|睡不好|好攰|好累)', t, re.I)
+        and re.search(r'(?:想動下|想動一動|想操|想練|減量|輕量|輕輕|deload|light\s*workout|點操|怎麼練|照操|照練)', t, re.I)
+        and not re.search(r'(?:唔去|不去|算了|休息一天|唔練|不練|skip)', t, re.I)
+    ):
+        return intent_to_agent_routing({'intent': 'RECOVERY_DELOAD_PLAN', 'confidence': 0.93})
+
+    if (
+        re.search(r'(?:食咩好|吃什麼好|吃甚麼好|買咩好|買什麼好|補蛋白|what\s+(?:should\s+i|to)\s+eat)', t, re.I)
+        or (re.search(r'(?:差幾多|差多少|仲差|還差|剩多少|剩幾多)', t) and re.search(r'(?:蛋白質|卡路里|熱量|大卡|kcal|protein)', t, re.I))
+        or (re.search(r'(?:推薦|建議|推介)', t) and re.search(r'(?:餐|食物|食|吃|便利店|7-11|全家|補蛋白)', t, re.I))
+    ):
+        return intent_to_agent_routing({'intent': 'NUTRITION_RECOMMEND_MEAL', 'confidence': 0.92})
+
+    if (
+        re.search(r'(?:護腕|助力帶|拉力帶|護膝|腰帶|護具|裝備|wrist\s*wrap|lifting\s*strap|knee\s*sleeve|belt|商店|會員方案)', t, re.I)
+        or (re.search(r'(?:握力.*(?:唔夠|不夠|甩手)|手腕.*(?:幼|細|折腕))', t) and re.search(r'(?:推介|推薦|建議|點算|怎麼辦|買)', t))
+    ):
+        return intent_to_agent_routing({'intent': 'STORE_GEAR_RECOMMEND', 'confidence': 0.92})
+
     if re.search(r'(?:推介|推薦|建議|揀|選|排|編|安排|設計|適合|合適|唔知練咩|不知道練什麼|不知道該練什麼|recommend|suggest|best\s+(?:workout|routine|plan)|workout\s+plan|training\s+plan)', t, re.I) and re.search(r'(?:課表|計畫|計劃|訓練|routine|program|plan|操|練)', t, re.I):
         return intent_to_agent_routing({'intent': 'RECOMMEND_ROUTINE', 'confidence': 0.9})
     return intent_to_agent_routing({'intent': 'GENERAL_CHAT', 'confidence': 0.5, 'requires_prescription': False})
@@ -3164,17 +3234,17 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
     saved_routines = ctx.get('savedRoutines') if isinstance(ctx.get('savedRoutines'), list) else []
     workout_status = 'ACTIVE' if workout.get('inWorkout') else ('SCHEDULED' if saved_routines else 'NONE')
     pending_action = ctx.get('pendingAction') if isinstance(ctx.get('pendingAction'), dict) else None
-    has_pending_start = bool(pending_action and pending_action.get('type') == 'START_RECOMMENDED_ROUTINE')
-    if has_pending_start:
-        fb_pending = _fallback_semantic_intent(msg, pending_action)
-        if fb_pending.get('intent') == 'CONFIRM_START_WORKOUT' or re.search(r'唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel', msg, re.I):
-            return fb_pending
+    ptype = str(pending_action.get('type') or '').strip() if pending_action else ''
+    has_pending = bool(ptype)
 
-    pending_str = (
-        f"START_RECOMMENDED_ROUTINE ({pending_action.get('routineName', '')})"
-        if has_pending_start
-        else "NONE"
-    )
+    fb = _fallback_semantic_intent(msg, pending_action, workout)
+    if has_pending and (fb.get('intent') in ('CONFIRM_START_WORKOUT', 'CONFIRM_PENDING_ACTION') or _DECLINE_PENDING_RE.search(msg)):
+        return fb
+    if fb.get('intent') in ('FINISH_WORKOUT', 'UPDATE_PROFILE_GOAL', 'CUSTOMIZE_ROUTINE', 'RECOVERY_DELOAD_PLAN', 'NUTRITION_RECOMMEND_MEAL', 'STORE_GEAR_RECOMMEND'):
+        return fb
+
+    pending_label = pending_action.get('title') or pending_action.get('routineName') or '' if has_pending else ''
+    pending_str = f"{ptype} ({pending_label})" if has_pending else "NONE"
 
     filtered_raw = [m for m in (history if isinstance(history, list) else []) if not _is_welcome_message(m)]
     clean_hist = sanitize_chat_history(filtered_raw)[-6:]
@@ -3182,11 +3252,18 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
 
     sys_prompt = (
         "Classify user's latest message (Mandarin/Cantonese/English/Code-switching) into ONE JSON intent:\n"
-        "- CONFIRM_START_WORKOUT: ONLY when PendingAction is START_RECOMMENDED_ROUTINE and user agrees/confirms to start now (e.g. 'yes', 'ok', '好', '好呀', '開波', '依家開始', 'let us go', '沒問題'); NEVER pick RECOMMEND_ROUTINE for an affirmative reply when PendingAction is active! If user declines ('no', 'later', '唔好', '等陣'), pick GENERAL_CHAT.\n"
-        "- RECOMMEND_ROUTINE: user asks coach to recommend, pick, suggest, or arrange the best/most suitable full workout routine or training plan (e.g. '幫我推介最合適嘅訓練課表', '唔知練咩好幫我排一套', 'recommend a routine for me').\n"
+        "- CONFIRM_START_WORKOUT: ONLY when PendingAction is START_RECOMMENDED_ROUTINE and user confirms to start now (e.g. 'yes', 'ok', '好呀', '開波').\n"
+        "- CONFIRM_PENDING_ACTION: ONLY when PendingAction is active (other than START_RECOMMENDED_ROUTINE) and user confirms/agrees (e.g. 'yes', 'ok', '好', '確認', '記落去', '套用', '帶我去睇'); if declining ('no', 'later', '唔好', '等陣'), pick GENERAL_CHAT.\n"
+        "- RECOMMEND_ROUTINE: user asks coach to recommend/pick/suggest a full multi-day workout routine or training plan.\n"
+        "- FINISH_WORKOUT: ONLY when State is ACTIVE and user says they finished/stopped the whole workout session ('收工', '練完', 'finish workout').\n"
+        "- NUTRITION_RECOMMEND_MEAL: user asks calorie/protein gap AND/OR asks what to eat/buy next ('仲差幾多', '食咩好', '落7-11買咩').\n"
+        "- RECOVERY_DELOAD_PLAN: user reports poor sleep/fatigue AND still wants a light/reduced workout today ('瞓4個鐘好攰但想動下').\n"
+        "- UPDATE_PROFILE_GOAL: user updates body weight or fitness goal/experience ('上磅76kg', '轉減脂').\n"
+        "- CUSTOMIZE_ROUTINE: user wants to adjust a routine for short time or unavailable equipment ('得半個鐘', '深蹲架有人用').\n"
+        "- STORE_GEAR_RECOMMEND: user asks for gym gear/wraps/straps/belt/store recommendations ('有冇護腕推介', '握力唔夠用咩裝備').\n"
         "- CREATE_WORKOUT: user wants a single specific exercise/body-part prescription right now (e.g. '今日練胸', '想衝重深蹲').\n"
         "- MODIFY_ACTIVE_WORKOUT: change sets/reps/weight, swap exercises, report joint pain/unwellness during ACTIVE workout, or compound workout+meal update.\n"
-        "- LOG_MEAL: log food/protein shake or ask diet/calories/protein remaining/gap.\n"
+        "- LOG_MEAL: log an already eaten food/shake directly.\n"
         "- SKIP_OR_REST: explicitly refuse/skip gym today (e.g. 好攰算了不去/唔去練/今日休息), take rest day.\n"
         "- GENERAL_CHAT: pure greeting, thanks, or vague chat needing no workout action.\n"
         'Output ONLY JSON: {"intent":"...","confidence":0.9,"requires_prescription":false,"targetFocus":null}'
@@ -3206,13 +3283,14 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
         )
         parsed = extract_json_object(res.get('content', ''))
         if not parsed or not parsed.get('intent'):
-            return _fallback_semantic_intent(msg, pending_action)
-        if has_pending_start and str(parsed.get('intent', '')).upper() == 'RECOMMEND_ROUTINE' and len(msg) <= 18 and not re.search(r'課表|計畫|計劃|換|別|另|routine|plan', msg, re.I):
-            if not re.search(r'唔好|不要|等陣|遲啲|算了|\bno\b|later|not\s+now', msg, re.I):
-                return intent_to_agent_routing({'intent': 'CONFIRM_START_WORKOUT', 'confidence': 0.92})
+            return fb
+        if has_pending and str(parsed.get('intent', '')).upper() == 'RECOMMEND_ROUTINE' and len(msg) <= 18 and not re.search(r'課表|計畫|計劃|換|別|另|routine|plan', msg, re.I):
+            if not _DECLINE_PENDING_RE.search(msg):
+                c_intent = 'CONFIRM_START_WORKOUT' if ptype == 'START_RECOMMENDED_ROUTINE' else 'CONFIRM_PENDING_ACTION'
+                return intent_to_agent_routing({'intent': c_intent, 'confidence': 0.92})
         return intent_to_agent_routing(parsed)
     except Exception:
-        return _fallback_semantic_intent(msg, pending_action)
+        return fb
 
 
 def _format_compact_profile(profile: dict) -> str:

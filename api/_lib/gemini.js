@@ -22,6 +22,13 @@ export const COACH_NAMES = {
 export const VALID_SEMANTIC_INTENTS = new Set([
   'RECOMMEND_ROUTINE',
   'CONFIRM_START_WORKOUT',
+  'CONFIRM_PENDING_ACTION',
+  'FINISH_WORKOUT',
+  'NUTRITION_RECOMMEND_MEAL',
+  'RECOVERY_DELOAD_PLAN',
+  'UPDATE_PROFILE_GOAL',
+  'CUSTOMIZE_ROUTINE',
+  'STORE_GEAR_RECOMMEND',
   'CREATE_WORKOUT',
   'MODIFY_ACTIVE_WORKOUT',
   'LOG_MEAL',
@@ -318,15 +325,30 @@ export function intentToAgentRouting(semantic) {
   if (intent === 'RECOMMEND_ROUTINE') {
     route = 'TRAINING_AGENT';
     involvedAgents = ['recovery', 'training'];
-  } else if (intent === 'CONFIRM_START_WORKOUT') {
+  } else if (intent === 'CONFIRM_START_WORKOUT' || intent === 'CUSTOMIZE_ROUTINE') {
     route = 'TRAINING_AGENT';
     involvedAgents = ['training'];
+  } else if (intent === 'CONFIRM_PENDING_ACTION') {
+    route = 'SUPERVISOR_AGENT';
+    involvedAgents = ['training'];
+  } else if (intent === 'FINISH_WORKOUT') {
+    route = 'TRAINING_AGENT';
+    involvedAgents = ['training', 'nutrition'];
+  } else if (intent === 'NUTRITION_RECOMMEND_MEAL' || intent === 'LOG_MEAL') {
+    route = 'NUTRITION_AGENT';
+    involvedAgents = ['nutrition'];
+  } else if (intent === 'RECOVERY_DELOAD_PLAN') {
+    route = 'RECOVERY_AGENT';
+    involvedAgents = ['recovery', 'training'];
+  } else if (intent === 'UPDATE_PROFILE_GOAL') {
+    route = 'SUPERVISOR_AGENT';
+    involvedAgents = ['nutrition', 'training'];
+  } else if (intent === 'STORE_GEAR_RECOMMEND') {
+    route = 'SUPERVISOR_AGENT';
+    involvedAgents = ['recovery', 'training'];
   } else if (intent === 'CREATE_WORKOUT' || intent === 'MODIFY_ACTIVE_WORKOUT') {
     route = 'SUPERVISOR_AGENT';
     involvedAgents = ['recovery', 'training'];
-  } else if (intent === 'LOG_MEAL') {
-    route = 'NUTRITION_AGENT';
-    involvedAgents = ['nutrition'];
   } else if (intent === 'SKIP_OR_REST') {
     route = 'RECOVERY_AGENT';
     involvedAgents = ['recovery'];

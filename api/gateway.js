@@ -111,16 +111,61 @@ function normalizeWorkoutAction(raw, userMessage = '') {
   };
 }
 
+const DECLINE_PENDING_RE = /(?:唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel)/i;
+const CONFIRM_PENDING_RE = /^(?:(?:yes|yeah|yep|yup|ok|okay|sure|go|start|係|好|好呀|好啊|可以|得|得呀|開始|開波|即刻|馬上|現在|依家|來吧|嚟啦|沒問題|無問題|當然|確認|套用|記落去|記低|存檔|睇下|睇吓|去睇|帶我去|加入|方案\s*[ABab12]|第一|第二|gogo|let'?s\s*go)[\s,，!！?？。.]*){1,5}$|開始訓練|依家開始|現在開始|即刻開始|馬上開始|開波|確認套用|確認存檔|記方案|記落去|記低|照咁樣|就這樣|就咁|加入清單|帶我去|去睇|go\s+ahead|let'?s\s*go/i;
+
 function classifyDeterministicIntent(msg, context = {}) {
   const t = String(msg || '').trim();
   const pendingAction = context?.pendingAction && typeof context.pendingAction === 'object' ? context.pendingAction : null;
-  if (pendingAction?.type === 'START_RECOMMENDED_ROUTINE') {
-    if (/(?:唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel)/i.test(t)) {
+  const ptype = String(pendingAction?.type || '').trim();
+  if (ptype) {
+    if (DECLINE_PENDING_RE.test(t)) {
       return { intent: 'GENERAL_CHAT', confidence: 0.92 };
     }
-    if (/^(?:(?:yes|yeah|yep|yup|ok|okay|sure|go|start|係|好|好呀|好啊|可以|得|得呀|開始|開波|即刻|馬上|現在|依家|來吧|嚟啦|沒問題|無問題|當然|gogo|let'?s\s*go)[\s,，!！?？。.]*){1,4}$/i.test(t) || /(?:開始訓練|依家開始|現在開始|即刻開始|馬上開始|開波|go\s+ahead|let'?s\s*go)/i.test(t)) {
-      return { intent: 'CONFIRM_START_WORKOUT', confidence: 0.96 };
+    if (CONFIRM_PENDING_RE.test(t)) {
+      return {
+        intent: ptype === 'START_RECOMMENDED_ROUTINE' ? 'CONFIRM_START_WORKOUT' : 'CONFIRM_PENDING_ACTION',
+        confidence: 0.96,
+      };
     }
+  }
+  const inWorkout = Boolean(context?.workout?.inWorkout);
+  if (inWorkout && /(?:收工|結束訓練|完成訓練|練完(?:了|啦|喇)|操完(?:了|啦|喇)|不練了|唔操住|finish\s*workout|end\s*workout|done\s*(?:working\s*out|training))/i.test(t) && !/(?:這組|呢組|一組|該組)/.test(t)) {
+    return { intent: 'FINISH_WORKOUT', confidence: 0.94 };
+  }
+  if (
+    /(?:上磅|體重|重咗|瘦咗|改做|改為|改成|調到|weight)\D{0,8}\d{2,3}(?:\.\d)?\s*(?:kg|公斤)/i.test(t)
+    || /(?:轉(?:做|成|為)?|改成|換成|switch\s*to)\s*(?:減脂|增肌|維持|塑形|fat\s*loss|cut|bulk)/i.test(t)
+    || (/(?:轉|改|換|調|想|要)/.test(t) && /(?:減脂|增肌|維持).*(?:期|目標|個月|週|一個月)/.test(t))
+  ) {
+    return { intent: 'UPDATE_PROFILE_GOAL', confidence: 0.93 };
+  }
+  if (
+    /(?:得|只有|剩|only\s*have)\s*(?:半個?鐘|半小時|[1-4]?\d\s*(?:分鐘|min))/i.test(t)
+    || (/(?:有人用|冇器材|沒器材|無器材|冇|沒有)\s*(?:深蹲架|槓鈴|啞鈴|滑輪|器械|barbell|rack|dumbbell)/i.test(t) && /(?:操|練|課表|計畫|計劃|day|routine|workout|執|改|換)/i.test(t))
+    || /(?:執一執|縮短|精簡|改一改|魔改|客製|調整)\s*(?:day\s*\d|課表|訓練|今日)/i.test(t)
+  ) {
+    return { intent: 'CUSTOMIZE_ROUTINE', confidence: 0.93 };
+  }
+  if (
+    /(?:(?:瞓|睡|sleep).{0,10}[2-5](?:\.\d)?\s*(?:個鐘|小時|hr)|沒睡好|唔夠瞓|睡不好|好攰|好累)/i.test(t)
+    && /(?:想動下|想動一動|想操|想練|減量|輕量|輕輕|deload|light\s*workout|點操|怎麼練|照操|照練)/i.test(t)
+    && !/(?:唔去|不去|算了|休息一天|唔練|不練|skip)/i.test(t)
+  ) {
+    return { intent: 'RECOVERY_DELOAD_PLAN', confidence: 0.93 };
+  }
+  if (
+    /(?:食咩好|吃什麼好|吃甚麼好|買咩好|買什麼好|補蛋白|what\s+(?:should\s+i|to)\s+eat)/i.test(t)
+    || (/(?:差幾多|差多少|仲差|還差|剩多少|剩幾多)/.test(t) && /(?:蛋白質|卡路里|熱量|大卡|kcal|protein)/i.test(t))
+    || (/(?:推薦|建議|推介)/.test(t) && /(?:餐|食物|食|吃|便利店|7-11|全家|補蛋白)/i.test(t))
+  ) {
+    return { intent: 'NUTRITION_RECOMMEND_MEAL', confidence: 0.92 };
+  }
+  if (
+    /(?:護腕|助力帶|拉力帶|護膝|腰帶|護具|裝備|wrist\s*wrap|lifting\s*strap|knee\s*sleeve|belt|商店|會員方案)/i.test(t)
+    || (/(?:握力.*(?:唔夠|不夠|甩手)|手腕.*(?:幼|細|折腕))/.test(t) && /(?:推介|推薦|建議|點算|怎麼辦|買)/.test(t))
+  ) {
+    return { intent: 'STORE_GEAR_RECOMMEND', confidence: 0.92 };
   }
   if (/(?:好攰|好累|唔練|不練|唔去|不去|休息一天|今日算了|skip|rest today)/i.test(t) && !/(?:\?|？|點解|為什麼)/.test(t)) {
     return { intent: 'SKIP_OR_REST', confidence: 0.96 };
@@ -423,12 +468,26 @@ async function handleCoachRoute(req, res) {
 
   const ctx = data.context || {};
   const pendingAction = ctx.pendingAction && typeof ctx.pendingAction === 'object' ? ctx.pendingAction : null;
-  const hasPendingStart = pendingAction?.type === 'START_RECOMMENDED_ROUTINE';
+  const ptype = String(pendingAction?.type || '').trim();
+  const hasPending = Boolean(ptype);
   const hasCloud = Boolean(getGeminiKey() || getCloudflareConfig());
   const det = classifyDeterministicIntent(msg, ctx);
 
-  // Use deterministic fast path when offline, for clear pending-start confirmations/declines, or clear non-recommendation commands
-  if (!hasCloud || (det && (hasPendingStart || det.intent !== 'RECOMMEND_ROUTINE'))) {
+  // Fast deterministic path when offline, when confirming/declining an active PendingAction, or for specialized multi-tab workflow signals
+  const fastDetIntents = new Set([
+    'CONFIRM_START_WORKOUT',
+    'CONFIRM_PENDING_ACTION',
+    'FINISH_WORKOUT',
+    'UPDATE_PROFILE_GOAL',
+    'CUSTOMIZE_ROUTINE',
+    'RECOVERY_DELOAD_PLAN',
+    'NUTRITION_RECOMMEND_MEAL',
+    'STORE_GEAR_RECOMMEND',
+  ]);
+  if (
+    !hasCloud
+    || (det && (hasPending || fastDetIntents.has(det.intent) || det.intent !== 'RECOMMEND_ROUTINE'))
+  ) {
     const tJev = Date.now();
     return res.status(200).json({
       success: true,
@@ -445,14 +504,20 @@ async function handleCoachRoute(req, res) {
     const workout = ctx.workout || {};
     const workoutStatus = workout.inWorkout ? 'ACTIVE' : 'NONE';
     const exName = workout.exerciseName ? `, exercise=${workout.exerciseName}` : '';
-    const pendingStr = hasPendingStart
-      ? `START_RECOMMENDED_ROUTINE (${pendingAction.routineName || ''})`
-      : 'NONE';
+    const pendingLabel = hasPending ? (pendingAction.title || pendingAction.routineName || '') : '';
+    const pendingStr = hasPending ? `${ptype} (${pendingLabel})` : 'NONE';
     const sysPrompt = [
       'Classify the user fitness message (Mandarin/Cantonese/English/Code-switching) into ONE JSON object:',
-      '{"intent":"RECOMMEND_ROUTINE|CONFIRM_START_WORKOUT|CREATE_WORKOUT|MODIFY_ACTIVE_WORKOUT|LOG_MEAL|SKIP_OR_REST|GENERAL_CHAT","confidence":0.95,"targetFocus":null,"workoutAction":{"type":"COMPLETE_SET|ADJUST_WEIGHT|COMPLETE_AND_ADJUST|ADD_SET|REMOVE_SET|SWAP_EXERCISE|SKIP_REST|SET_REST|NONE","actualReps":null,"actualWeight":null,"weightDelta":null,"targetWeight":null,"targetReps":null,"restSeconds":null,"applyAllRemaining":false,"replacementQuery":null}}',
-      '- RECOMMEND_ROUTINE: user asks coach to recommend, suggest, pick, or arrange the best/most suitable full workout routine or training plan (e.g. "幫我推介最合適嘅訓練課表", "唔知練咩好幫我排一套", "recommend a routine for me").',
-      '- CONFIRM_START_WORKOUT: ONLY when PendingAction is START_RECOMMENDED_ROUTINE and user agrees/confirms to start now (e.g. "yes", "ok", "好", "開波", "依家開始"); if user declines ("no", "later", "唔好", "等陣"), do NOT pick CONFIRM_START_WORKOUT.',
+      '{"intent":"RECOMMEND_ROUTINE|CONFIRM_START_WORKOUT|CONFIRM_PENDING_ACTION|FINISH_WORKOUT|NUTRITION_RECOMMEND_MEAL|RECOVERY_DELOAD_PLAN|UPDATE_PROFILE_GOAL|CUSTOMIZE_ROUTINE|STORE_GEAR_RECOMMEND|CREATE_WORKOUT|MODIFY_ACTIVE_WORKOUT|LOG_MEAL|SKIP_OR_REST|GENERAL_CHAT","confidence":0.95,"targetFocus":null,"workoutAction":{"type":"COMPLETE_SET|ADJUST_WEIGHT|COMPLETE_AND_ADJUST|ADD_SET|REMOVE_SET|SWAP_EXERCISE|SKIP_REST|SET_REST|NONE","actualReps":null,"actualWeight":null,"weightDelta":null,"targetWeight":null,"targetReps":null,"restSeconds":null,"applyAllRemaining":false,"replacementQuery":null}}',
+      '- RECOMMEND_ROUTINE: user asks coach to recommend/suggest/pick a full multi-day workout routine or training plan.',
+      '- CONFIRM_START_WORKOUT: ONLY when PendingAction is START_RECOMMENDED_ROUTINE and user confirms to start now.',
+      '- CONFIRM_PENDING_ACTION: ONLY when PendingAction is active (other than START_RECOMMENDED_ROUTINE) and user confirms/agrees ("yes", "好", "確認", "記落去", "套用", "帶我去"); if declining, pick GENERAL_CHAT.',
+      '- FINISH_WORKOUT: ONLY when workout status is ACTIVE and user wants to finish/end the entire workout session.',
+      '- NUTRITION_RECOMMEND_MEAL: user asks calorie/protein gap AND/OR asks what to eat/buy next.',
+      '- RECOVERY_DELOAD_PLAN: user reports poor sleep/fatigue AND still wants a lighter/reduced workout today.',
+      '- UPDATE_PROFILE_GOAL: user updates body weight or fitness goal/experience.',
+      '- CUSTOMIZE_ROUTINE: user asks to adjust routine for short time or unavailable equipment.',
+      '- STORE_GEAR_RECOMMEND: user asks for gym gear/wraps/straps/belt/store recommendations.',
       `Current workout status: ${workoutStatus}${exName}`,
       `PendingAction: ${pendingStr}`,
     ].join('\n');
@@ -483,13 +548,16 @@ async function handleCoachRoute(req, res) {
     const parsed = extractJsonObject(raw);
     let finalParsed = (parsed && parsed.intent) ? parsed : (det || { intent: 'GENERAL_CHAT', confidence: 0.6 });
     if (
-      hasPendingStart &&
+      hasPending &&
       String(finalParsed.intent || '').toUpperCase() === 'RECOMMEND_ROUTINE' &&
       msg.length <= 18 &&
       !/(?:課表|計畫|計劃|換|別|另|routine|plan)/i.test(msg) &&
-      !/(?:唔好|不要|等陣|遲啲|算了|\bno\b|later|not\s+now)/i.test(msg)
+      !DECLINE_PENDING_RE.test(msg)
     ) {
-      finalParsed = { intent: 'CONFIRM_START_WORKOUT', confidence: 0.92 };
+      finalParsed = {
+        intent: ptype === 'START_RECOMMENDED_ROUTINE' ? 'CONFIRM_START_WORKOUT' : 'CONFIRM_PENDING_ACTION',
+        confidence: 0.92,
+      };
     }
     const tJev = Date.now();
     return res.status(200).json({
