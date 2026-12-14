@@ -42,7 +42,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ success: false, error: 'Empty message' });
   }
 
-  const autoLang = /(?:唔|係|冇|攰|尋晚|好幼|開波)/.test(msg) ? 'yue' : (data.outputLang || 'zh');
+  const autoLang = normalizeLang(data.outputLang) === 'en' ? 'en' : 'zh';
   const gender = String(data.gender || 'female').toLowerCase() === 'female' ? 'female' : 'male';
   const coachPersonaReq = String(data.coachPersona || data.coachName || '').trim();
   const { langKey, coachName } = resolvePersona(autoLang, gender, coachPersonaReq);

@@ -2333,7 +2333,7 @@ def analyze_meal_with_gemini(base64_img: str, mime_type: str, api_key: str, goal
     lang_key = normalize_output_lang(output_lang)
     lang_desc = (
         "American English" if lang_key == 'en'
-        else ("Hong Kong Cantonese (地道廣東話口語，繁體中文)" if lang_key == 'yue' else "Traditional Chinese (Taiwan Mandarin)")
+        else "Standard Written Traditional Chinese (Taiwan Mandarin, 繁體中文國語書面語 — strictly NO Cantonese colloquialisms and NO Simplified Chinese)"
     )
     prompt = (
         "You are a grounded sports nutrition coach. Identify the visible foods and drinks in this photo accurately, "
@@ -2967,14 +2967,14 @@ MCP_SERVER = mcp_protocol.HoldOnMCPServer({
 
 
 def maybe_auto_cantonese(user_message: str, output_lang: str) -> str:
+    """Understand Cantonese seamlessly, while keeping reply language standard Traditional Mandarin ('zh') unless purely English ('en')."""
     lang = normalize_output_lang(output_lang)
-    if lang == 'yue':
-        return 'yue'
-    msg = str(user_message or '')
-    if lang == 'en' and len(re.findall(r'[\u4e00-\u9fff]', msg)) >= 2:
-        if not re.search(r'\benglish\b|英文|英語|翻譯', msg, re.I):
+    if lang == 'en':
+        msg = str(user_message or '')
+        if len(re.findall(r'[\u4e00-\u9fff]', msg)) >= 2 and not re.search(r'\benglish\b|英文|英語|翻譯', msg, re.I):
             return 'zh'
-    return lang
+        return 'en'
+    return 'zh'
 
 
 def estimate_nutrition_from_text(meal_text: str) -> dict:
@@ -3174,7 +3174,7 @@ def intent_to_agent_routing(semantic: dict) -> dict:
         out['actionParams'] = ap
     cr = (semantic or {}).get('coachReply')
     if isinstance(cr, str) and cr.strip():
-        out['coachReply'] = sanitize_coach_reply(cr, 'yue')
+        out['coachReply'] = sanitize_coach_reply(cr, 'zh')
     rs = (semantic or {}).get('routerSource')
     if rs:
         out['routerSource'] = str(rs)
@@ -3317,7 +3317,7 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
         "- LOG_MEAL: log an already eaten food item directly.\n"
         "- SKIP_OR_REST: explicitly refuse/skip today completely.\n"
         "- GENERAL_CHAT: pure greeting, chat, or declining PendingAction.\n"
-        "Write coachReply in user's exact language (Traditional Chinese / HK Cantonese / English, zero Simplified Chinese, no markdown, no technical jargon)."
+        "CRITICAL OUTPUT STYLE: Always understand Cantonese/Mandarin/English input effortlessly, BUT ALWAYS write coachReply and Chinese text inside actionParams in STANDARD WRITTEN TRADITIONAL CHINESE / Mandarin (繁體中文國語書面語) unless user writes purely in English! Strictly FORBID Cantonese colloquial words such as 嘅/唔/咗/啲/係/冇/睇/點算/開波/搞掂/仲差/尋晚/依家/我地/好呀/咩/喇/呢款/嗰個, zero Simplified Chinese, no markdown, no technical jargon."
     )
     ctx_lines = [
         f"Lang:{lang_hint} State:{workout_status} PendingAction:{pending_str}",
@@ -3517,18 +3517,9 @@ def prepare_coach_ollama_request(user_id: str, user_message: str, agent_role: st
             + (f"\nBriefs: {briefs_txt}" if briefs_txt != "無" else "")
             + (f"\nRAG: {rag_txt}" if rag_txt else "")
         )
-    elif lang_key == 'yue':
-        system_prompt = (
-            f"你係 HoldOn 真人私人健身教練「{coach_name}」（熱血爽朗、實戰貼地香港教練人設），必須用道地香港廣東話口語回覆（自然運用「係、唔、咗、嘅、啲、幫你、搞掂、穩陣」等粵語詞，健身動作及補充品可自然保留英文術語如 Lat Pulldown、Protein Shake、Sets，所有重量／組數／蛋白質克數必須用阿拉伯數字配單位例如 65kg、4組、62g，禁寫中文數字、禁 Markdown 星號條列、禁 MCP/JSON/kb:// 等工程字眼），講 2–3 句爽快重點，所有數字必須 100% 跟足鎖定數據。\n"
-            f"{role_note} {gate_note}\n"
-            f"個人資料：{compact_profile}\n記憶：{memories_txt}\n狀態：{compact_runtime}"
-            + (f"\n鎖定執行結果（必須 100% 照實回覆）：{locked_txt}" if locked_txt else "")
-            + (f"\n顧問意見：{briefs_txt}" if briefs_txt != "無" else "")
-            + (f"\n科學參考：{rag_txt}" if rag_txt else "")
-        )
     else:
         system_prompt = (
-            f"你是HoldOn真人私人教練「{coach_name}」，用繁體中文普通話（所有重量／組數／蛋白質克數必須用阿拉伯數字配單位例如 60kg、3組、62g，禁廣東話助詞、禁Markdown星號條列、禁MCP/JSON/kb://等術語），像真人面對面講2–3短句、直切重點、絕不離題或亂編數字。\n"
+            f"你是HoldOn真人私人教練「{coach_name}」，一律用標準繁體中文國語書面語回覆（必須聽懂廣東話輸入，但回覆嚴禁使用「嘅、唔、咗、啲、係、冇、睇、開波、搞掂、尋晚、依家、咩」等廣東話助詞與口語、所有重量／組數／蛋白質克數必須用阿拉伯數字配單位例如 60kg、3組、62g，禁Markdown星號條列、禁MCP/JSON/kb://等術語），像真人面對面講2–3短句、直切重點、絕不離題或亂編數字。\n"
             f"{role_note} {gate_note}\n"
             f"個人資料：{compact_profile}\n記憶：{memories_txt}\n狀態：{compact_runtime}"
             + (f"\n鎖定處方與資料庫數字（動作/kg/下數/組數/蛋白質克數必須100%照用，嚴禁自行增減）：{locked_txt}" if locked_txt else "")
@@ -5043,11 +5034,11 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
                         persona_note = (
                             f"You are Coach {coach_name}, a real human personal trainer ({agent_role}). Always refer to yourself as {coach_name}."
                             if lang_key == 'en'
-                            else f"你係私人教練「{coach_name}」（{agent_role}）。自稱或自我介紹時一律只用「{coach_name}」，嚴禁用任何英文代號。"
+                            else f"你是私人教練「{coach_name}」（{agent_role}）。自稱或自我介紹時一律只用「{coach_name}」，嚴禁用任何英文代號。"
                         )
                         sys_txt = (
                             f"{persona_note} "
-                            f"Output Language: {'Hong Kong Cantonese (地道廣東話口語)' if lang_key == 'yue' else ('American English' if lang_key == 'en' else 'Taiwan Mandarin (繁體中文)')}. "
+                            f"Output Language: {'American English' if lang_key == 'en' else 'Standard Written Traditional Chinese (繁體中文國語書面語，嚴禁使用任何廣東話口語詞彙與簡體字)'}. "
                             "No AI clichés. Keep replies concise (1-3 spoken sentences). "
                             f"User Memories: {mem_txt}\nContext: {json.dumps(context, ensure_ascii=False)}"
                         )

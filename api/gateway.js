@@ -515,7 +515,7 @@ async function handleCoachRoute(req, res) {
     const langHint = ctx.outputLang || 'auto';
 
     const compactCtxLines = [
-      `LanguagePref:${langHint} (IMPORTANT: write coachReply & Chinese text strictly in Traditional Chinese matching user phrasing — HK Cantonese if user speaks Cantonese, TW Mandarin if Mandarin, English if English; NEVER use Simplified Chinese characters!)`,
+      `LanguagePref:${langHint} (CRITICAL OUTPUT STYLE: Always understand Cantonese/Mandarin/English input effortlessly, BUT ALWAYS output coachReply and all Chinese text in actionParams in STANDARD WRITTEN TRADITIONAL CHINESE / Taiwan Mandarin (繁體中文國語書面語) unless user writes purely in English! Strictly FORBID Cantonese colloquial words such as 嘅、唔、咗、啲、係、冇、睇、點算、開波、搞掂、仲差、尋晚、依家、我地、好呀、咩、喇、呢款、嗰個, and strictly FORBID Simplified Chinese!)`,
       `User:${JSON.stringify({ gender: userCtx.gender || 'male', weight: userCtx.weight || 70, height: userCtx.height || 175, age: userCtx.age || 25, goal: userCtx.goal || 'muscle', experience: userCtx.experience || 'intermediate', dietRestrictions: userCtx.dietRestrictions || [] })}`,
       `Nutrition:${JSON.stringify({ consumedCal: nutCtx.consumedCalories ?? 0, targetCal: nutCtx.targetCalories ?? 2200, remainingCal: nutCtx.remainingCalories ?? 600, proteinConsumed: nutCtx.proteinConsumed ?? 0, proteinTarget: nutCtx.proteinTarget ?? 140, proteinGap: nutCtx.proteinGap ?? 45 })}`,
       `WorkoutStatus:${workoutStatus}${exName}`,
@@ -544,7 +544,7 @@ async function handleCoachRoute(req, res) {
       '13. SKIP_OR_REST: explicitly refusing/skipping today completely to rest.',
       '14. GENERAL_CHAT: pure greeting/chat OR declining an active PendingAction.',
       '',
-      'Also write coachReply: concise 2 short natural sentences in user language (no markdown, no jargon like MCP/JSON/API) summarizing what you prepared and ending with a natural confirmation question when proposing a preview.',
+      'Also write coachReply: 2 short natural sentences in standard written Traditional Chinese / Mandarin (繁體國語書面語, zero Cantonese colloquialisms like 嘅/唔/咗/啲/係/冇/睇/依家/尋晚/開波/搞掂, no Simplified Chinese, no markdown, no MCP/JSON/API jargon; use English only if user wrote purely in English).',
       compactCtxLines,
     ].join('\n');
 
@@ -642,7 +642,7 @@ async function handleCoachChat(req, res) {
   const traceId = String(data.traceId || `tr_${Date.now().toString(36)}`);
   const gender = String(data.gender || 'female').toLowerCase() === 'female' ? 'female' : 'male';
   const coachPersonaReq = String(data.coachPersona || data.coachName || '').trim();
-  const autoLang = /(?:唔|係|冇|攰|尋晚|好幼|開波)/.test(msg) ? 'yue' : (data.outputLang || 'zh');
+  const autoLang = normalizeLang(data.outputLang) === 'en' ? 'en' : 'zh';
   const { langKey, coachName } = resolvePersona(autoLang, gender, coachPersonaReq);
 
   const statelessHistory = getStatelessRecentTurns(userId, 4);
@@ -931,9 +931,7 @@ async function handleVisionAnalyzeMeal(req, res) {
   const langDesc =
     langKey === 'en'
       ? 'American English'
-      : langKey === 'yue'
-      ? 'Hong Kong Cantonese (地道廣東話口語，繁體中文)'
-      : 'Traditional Chinese (Taiwan Mandarin)';
+      : 'Standard Written Traditional Chinese (Taiwan Mandarin, 繁體中文國語書面語 — strictly NO Cantonese colloquialisms and NO Simplified Chinese)';
 
   const prompt = [
     'You are a grounded sports nutrition coach. Identify the visible foods and drinks in this photo accurately,',

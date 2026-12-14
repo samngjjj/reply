@@ -10132,13 +10132,13 @@
             <label class="form-label" style="margin-bottom:6px; margin-top:4px;">教練語言</label>
             <div class="settings-segmented-group">
               <button type="button" class="settings-segment-btn" id="output-lang-btn-zh" onclick="HoldOnVoiceEngine.setOutputLanguage('zh')">
-                <span>中文（含自動廣東話）</span>
+                <span>繁體中文（支援粵語輸入）</span>
               </button>
               <button type="button" class="settings-segment-btn" id="output-lang-btn-en" onclick="HoldOnVoiceEngine.setOutputLanguage('en')">
                 <span>English</span>
               </button>
             </div>
-            <div style="font-size:0.7rem; color:var(--text-muted); margin-top:4px;">以廣東話發問時，教練會自動切換為地道廣東話回覆</div>
+            <div style="font-size:0.7rem; color:var(--text-muted); margin-top:4px;">支援聽懂廣東話與國語提問，教練一律以標準繁體中文書面語回覆</div>
 
             <!-- STT Input Picker -->
             <label class="form-label" style="margin-bottom:6px; margin-top:12px;">語音輸入語言</label>
@@ -25740,12 +25740,9 @@ const HoldOnAiCoach = {
         if (activePendingNow && (routing.intent === 'SKIP_OR_REST' || /(?:唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel)/i.test(text))) {
           this.clearPendingAction();
           if (routing.intent === 'GENERAL_CHAT') {
-            const isYueDecline = /(?:唔|等陣|遲啲|冇)/.test(text) || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
             agentResult = {
               agent: 'SupervisorAgent',
-              reply: isYueDecline
-                ? '冇問題，先幫你擱置住！你想點調整或者幾時開始，隨時再叫我。'
-                : '好的，先幫你取消這個步驟！有其他想調整的隨時跟我說。',
+              reply: '好的，先為您取消這個步驟；若有其他調整需求，隨時告訴我。',
               mcpTitle: '已取消待確認操作',
               mcpAction: '已清除待執行動作 ✓',
               thinkingSteps: [
@@ -25969,7 +25966,6 @@ const HoldOnAiCoach = {
     const rawLang = (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.normalizeLang === 'function')
       ? HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang)
       : 'zh';
-    const isYue = rawLang === 'yue' || /(?:嘅|唔|咗|啲|邊|點|開波|操)/.test(userInput || '');
     const isEn = rawLang === 'en' && !/[\u4e00-\u9fff]/.test(userInput || '');
 
     const progSet = (typeof getRecommendedProgramSet === 'function')
@@ -25981,7 +25977,7 @@ const HoldOnAiCoach = {
         agent: 'TrainingAgent',
         reply: isEn
           ? 'Tell me your goal and training days, and I will set up a routine for you right away.'
-          : (isYue ? '你目前未有預設組合，你可以直接話我知想操邊個部位，我即時幫你開單！' : '目前尚未載入預設課表，請告訴我今天想練哪個部位，我立刻幫你排！'),
+          : '目前尚未載入預設課表，請告訴我今天想訓練哪個部位，我立刻為您安排！',
         mcpTitle: '課表推薦',
         mcpAction: '等待選擇訓練部位'
       };
@@ -26085,10 +26081,8 @@ const HoldOnAiCoach = {
     let reply;
     if (isEn) {
       reply = `I've matched and loaded the ${clonedRoutines.length}-day "${progSet.title}" routine for your profile (${exCount} exercises in Day 1: ${chosenRoutine.name}). Want to start training right now?`;
-    } else if (isYue) {
-      reply = `已按你嘅目標同程度幫你揀好並直接代入整套【${progSet.title}】（共 ${clonedRoutines.length} 日，首日「${chosenRoutine.name}」有 ${exCount} 個動作連熱身組）。係咪依家就開始訓練？`;
     } else {
-      reply = `已依你的目標與程度幫你配對並直接代入整套【${progSet.title}】（共 ${clonedRoutines.length} 天，首日「${chosenRoutine.name}」包含 ${exCount} 個動作與熱身組）。要現在就開始訓練嗎？`;
+      reply = `已依您的目標與程度配對並直接載入整套【${progSet.title}】（共 ${clonedRoutines.length} 天，首日「${chosenRoutine.name}」包含 ${exCount} 個動作與熱身組）。要現在就開始訓練嗎？`;
     }
 
     return {
@@ -26132,16 +26126,13 @@ const HoldOnAiCoach = {
     const rawLang = (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.normalizeLang === 'function')
       ? HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang)
       : 'zh';
-    const isYue = rawLang === 'yue' || /(?:好呀|開波|依家|係|得呀|嚟啦)/.test(userInput || '');
     const isEn = rawLang === 'en' && !/[\u4e00-\u9fff]/.test(userInput || '');
 
     let reply;
     if (isEn) {
       reply = `Let's go! Starting "${pending.routineName}" now — warm up with the first set and keep it controlled!`;
-    } else if (isYue) {
-      reply = `好，即刻開波！已經幫你啟動【${pending.routineName}】，先做第一組熱身活動開關節，有咩隨時叫我！`;
     } else {
-      reply = `太棒了，我們現在開始！已為你啟動【${pending.routineName}】，先從第一組熱身組開始活動開關節！`;
+      reply = `太棒了，我們現在開始！已為您啟動【${pending.routineName}】，請先從第一組熱身組開始活動開關節，有需要調整隨時告訴我！`;
     }
 
     if (fromButton) {
@@ -26256,11 +26247,10 @@ const HoldOnAiCoach = {
       });
     });
     const mealData = this.buildRecommendedMealOptions();
-    const isYue = /(?:嘅|唔|咗|啲|操完|收工|依家|搞掂|埋單)/.test(userInput || '') || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
 
     this.setPendingAction({
       type: 'FINISH_WORKOUT_AND_NUTRITION',
-      title: `存檔【${currentWorkout.name}】並推薦補蛋白方案`,
+      title: `存檔【${currentWorkout.name}】並推薦補充蛋白質方案`,
       payload: {
         workoutName: currentWorkout.name,
         completedSets,
@@ -26278,17 +26268,15 @@ const HoldOnAiCoach = {
           <div style="padding:6px;border-radius:8px;background:rgba(255,255,255,0.04);"><div style="font-size:0.68rem;color:#94a3b8;">蛋白缺口</div><div style="font-size:0.9rem;font-weight:800;color:#fbbf24;">${mealData.gapP} g</div></div>
         </div>
         <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#059669,#10b981);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          ✓ 確認存檔並睇補蛋白建議
+          ✓ 確認存檔並查看補充蛋白質建議
         </button>
       </div>
     `;
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
     const reply = llmReply
-      ? `${llmReply}（今日完成 ${completedSets} 組 · ${Math.round(totalVol)} kg，蛋白質仲差 ${mealData.gapP}g）`
-      : (isYue
-        ? `辛苦晒！你今日完成咗 ${completedSets} 組（總訓練量 ${Math.round(totalVol)} kg），蛋白質仲差 ${mealData.gapP} 克。要唔要幫你即刻存檔收工，順便切去飲食頁推薦今晚補蛋白方案？`
-        : `辛苦了！今天共完成 ${completedSets} 組（累積負重 ${Math.round(totalVol)} kg），今日蛋白質還差 ${mealData.gapP} 克。要幫你立刻存檔結束訓練，並推薦今晚補蛋白方案嗎？`);
+      ? `${llmReply}（今日完成 ${completedSets} 組 · ${Math.round(totalVol)} kg，蛋白質尚缺 ${mealData.gapP}g）`
+      : `辛苦了！今天共完成 ${completedSets} 組（累積訓練量 ${Math.round(totalVol)} kg），今日蛋白質尚缺 ${mealData.gapP} 克。要為您立刻存檔結束訓練，並推薦今晚補充蛋白質方案嗎？`;
 
     return {
       agent: 'TrainingAgent',
@@ -26328,7 +26316,6 @@ const HoldOnAiCoach = {
       ? validLlmOpts
       : (validLlmOpts.length === 1 ? [validLlmOpts[0], mealData.options[1]] : mealData.options);
     const [optA, optB] = finalOptions;
-    const isYue = /(?:嘅|唔|咗|啲|仲差|食咩|落樓下|茶餐廳)/.test(userInput || '') || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
 
     this.setPendingAction({
       type: 'LOG_RECOMMENDED_MEAL',
@@ -26357,9 +26344,7 @@ const HoldOnAiCoach = {
     `;
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
-    const reply = llmReply || (isYue
-      ? `已經幫你切去飲食頁！你今日蛋白質仲差 ${mealData.gapP} 克（餘額 ${mealData.remainCal} kcal）。最推薦【${optA.foodName}】（${optA.calories} kcal / 蛋白 ${optA.protein}g），或者揀方案 B 嘅【${optB.foodName}】。要唔要幫你將方案 A 直接記落今日飲食？`
-      : `已切換到飲食頁！你今天蛋白質還差 ${mealData.gapP} 克、剩餘約 ${mealData.remainCal} 大卡。最推薦【${optA.foodName}】（${optA.calories} kcal／蛋白質 ${optA.protein}g），也有方案 B【${optB.foodName}】。要把方案 A 直接幫你記進今日飲食嗎？`);
+    const reply = llmReply || `已切換至飲食頁面！今日蛋白質尚缺 ${mealData.gapP} 克、剩餘熱量約 ${mealData.remainCal} 大卡。優先推薦【${optA.foodName}】（${optA.calories} kcal／蛋白質 ${optA.protein}g），另有方案 B【${optB.foodName}】。需要將方案 A 直接記錄進今日飲食嗎？`;
 
     return {
       agent: 'NutritionAgent',
@@ -26431,7 +26416,6 @@ const HoldOnAiCoach = {
     const baseName = baseRoutine ? baseRoutine.name : '輕量恢復課表';
     const deloadName = `${baseName}（減量恢復版）`;
     const dropPct = Math.round((1 - weightScale) * 100);
-    const isYue = /(?:嘅|唔|咗|啲|尋晚|個鐘|好攰|點算|通宵|怕暈)/.test(userInput || '') || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
 
     this.setPendingAction({
       type: 'START_DELOAD_WORKOUT',
@@ -26456,15 +26440,13 @@ const HoldOnAiCoach = {
         <div style="font-size:0.8rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">動態減量：重量 -${dropPct}% · 組數 -${dropSets} 組 · 休息 ${restSeconds}s</div>
         <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;">${exSummary}</div>
         <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#7c3aed,#6366f1);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          ⚡ 套用減量恢復版開練
+          ⚡ 套用減量恢復版並立即訓練
         </button>
       </div>
     `;
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
-    const reply = llmReply || (isYue
-      ? `已經幫你將昨晚 ${sleepHrs} 小時睡眠寫入恢復頁（準備度 ${readiness} 分），同時間把今日課表轉做【減量恢復版】（負重降 ${dropPct}%、減 ${dropSets} 組、休息調到 ${restSeconds} 秒）。係咪用呢套減量版即刻開練？`
-      : `已將昨晚 ${sleepHrs} 小時睡眠寫入恢復頁（準備度 ${readiness} 分），並幫你把今天課表轉成【減量恢復版】（重量降 ${dropPct}%、少 ${dropSets} 組、組休 ${restSeconds} 秒）。要用這套輕量減壓版開始訓練嗎？`);
+    const reply = llmReply || `已將昨晚 ${sleepHrs} 小時睡眠寫入恢復頁面（準備度 ${readiness} 分），並將今日課表調整為【減量恢復版】（重量降低 ${dropPct}%、減少 ${dropSets} 組、組間休息延長至 ${restSeconds} 秒）。要使用這套輕量減壓版立即開始訓練嗎？`;
 
     return {
       agent: 'RecoveryAgent',
@@ -26519,7 +26501,6 @@ const HoldOnAiCoach = {
     }
 
     const goalLabels = { fatloss: '減脂', muscle: '增肌', fitness: '維持/體態' };
-    const isYue = /(?:嘅|唔|咗|啲|上磅|喇|想轉|精實|依家)/.test(t) || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
 
     this.setPendingAction({
       type: 'APPLY_PROFILE_UPDATE',
@@ -26543,15 +26524,13 @@ const HoldOnAiCoach = {
           </div>
         </div>
         <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#d97706,#f59e0b);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          ✓ 確認一次過套用至檔案同營養目標
+          ✓ 確認一次套用至個人檔案與營養目標
         </button>
       </div>
     `;
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
-    const reply = llmReply || (isYue
-      ? `收到！我幫你計過晒：體重改為 ${newWeight} kg、目標轉做【${goalLabels[newGoal] || newGoal}】後，每日熱量會調到 ${afterTargets.targetCal} kcal（蛋白質 ${afterTargets.targetProtein}g）。確認一次過套用落你嘅設定同飲食目標？`
-      : `收到！已幫你重算完成：體重更新為 ${newWeight} kg、目標改為【${goalLabels[newGoal] || newGoal}】後，每日熱量會調整為 ${afterTargets.targetCal} kcal（蛋白質 ${afterTargets.targetProtein}g）。確認一次套用到個人設定與飲食目標嗎？`);
+    const reply = llmReply || `收到！已為您完成重算：體重更新為 ${newWeight} 公斤、目標調整為【${goalLabels[newGoal] || newGoal}】後，每日熱量目標將調整為 ${afterTargets.targetCal} kcal（蛋白質 ${afterTargets.targetProtein} 克）。確認一次套用到個人設定與飲食目標嗎？`;
 
     return {
       agent: 'SupervisorAgent',
@@ -26662,7 +26641,6 @@ const HoldOnAiCoach = {
     );
     const labelSuffix = ap.customLabel ? String(ap.customLabel).trim() : (shortTime ? `${timeMin || 30}分鐘快操版` : '器材替代版');
     const customName = `${targetRoutine.name}（${labelSuffix}）`;
-    const isYue = /(?:嘅|唔|咗|啲|半個鐘|執一執|開波|壓到|順便)/.test(t) || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
 
     this.setPendingAction({
       type: 'START_CUSTOMIZED_WORKOUT',
@@ -26684,15 +26662,13 @@ const HoldOnAiCoach = {
         <div style="font-size:0.75rem;color:#cbd5e1;margin-bottom:7px;">${this.escapeTraceHtml(badges.join(' · ') || '已依現場條件動態調整')}</div>
         <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;">${exChips}</div>
         <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#0284c7,#38bdf8);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          ⚡ 以臨時客製版即刻開練
+          ⚡ 以臨時客製版立即開始訓練
         </button>
       </div>
     `;
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
-    const reply = llmReply || (isYue
-      ? `沒問題！已經照現場情況臨時執好【${customName}】（${badges.join('、') || '已調整'}），原版常駐課表會保留不動。就照呢個版本即刻開波？`
-      : `沒問題！已幫你臨時調整出【${customName}】（${badges.join('、') || '已調整'}），原本常駐課表不會被蓋掉。就照這個調整版立刻開練嗎？`);
+    const reply = llmReply || `沒問題！已為您臨時調整出【${customName}】（${badges.join('、') || '已調整'}），原本的常駐課表不會被覆蓋。要依照這個調整版立即開始訓練嗎？`;
 
     return {
       agent: 'TrainingAgent',
@@ -26730,7 +26706,6 @@ const HoldOnAiCoach = {
     const gear = (typeof HoldOnStoreEngine !== 'undefined' && Array.isArray(HoldOnStoreEngine.GEAR_ITEMS))
       ? (HoldOnStoreEngine.GEAR_ITEMS.find(g => g.id === gearId) || HoldOnStoreEngine.GEAR_ITEMS[0])
       : { id: gearId, name: 'Reply 硬質穩定護腕', tag: '推舉必備', desc: '加壓鎖定腕關節中立位', price: 'NT$ 480' };
-    const isYue = /(?:嘅|唔|咗|啲|有冇|點算|幼|滑手)/.test(t) || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
 
     this.setPendingAction({
       type: 'OPEN_STORE_GEAR',
@@ -26747,15 +26722,13 @@ const HoldOnAiCoach = {
         <div style="font-size:0.86rem;font-weight:800;color:#f8fafc;margin-bottom:4px;">${this.escapeTraceHtml(gear.name)}</div>
         <div style="font-size:0.73rem;color:#94a3b8;margin-bottom:10px;">${this.escapeTraceHtml(gear.desc)}</div>
         <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#2563eb,#06b6d4);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          🛍️ 帶我去商店查看並高亮此護具
+          🛍️ 前往商店查看並標示此護具
         </button>
       </div>
     `;
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
-    const reply = llmReply || (isYue
-      ? `首先記得動作上要留意：${formTip} 裝備方面最啱你係【${gear.name}】（${gear.price}），可以即時穩定發力避免代償。要唔要順便帶你去商店睇下呢款護具？`
-      : `發力上先留意：${formTip} 護具部分最適合你的是【${gear.name}】（${gear.price}），能減少關節或握力過早疲勞。要不要帶你去商店看看這項護具？`);
+    const reply = llmReply || `發力上請先留意：${formTip} 護具方面最適合您的是【${gear.name}】（${gear.price}），可有效降低關節或握力過早疲勞。需要帶您前往商店查看這項護具嗎？`;
 
     return {
       agent: 'SupervisorAgent',
@@ -26784,15 +26757,14 @@ const HoldOnAiCoach = {
     const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
     this.clearPendingAction();
 
-    const isYue = /(?:嘅|唔|咗|啲|好呀|開波|記落|帶我去|睇下|確認|正呀|落單)/.test(userInput || '') || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'yue');
     let resObj = null;
 
     if (ptype === 'FINISH_WORKOUT_AND_NUTRITION') {
       const fin = (typeof finishWorkout === 'function') ? finishWorkout(true, { suppressModal: true }) : null;
-      const recMeal = this.executeNutritionRecommendWorkflow(userInput || '補蛋白建議', {});
+      const recMeal = this.executeNutritionRecommendWorkflow(userInput || '補充蛋白質建議', {});
       const savedText = (fin && fin.saved)
-        ? `已幫你存檔今次訓練（共 ${fin.completedSets} 組 · ${Math.round(fin.totalVolume)} kg）！`
-        : '已經結束今節訓練！';
+        ? `已為您儲存本次訓練（共 ${fin.completedSets} 組 · ${Math.round(fin.totalVolume)} kg）！`
+        : '已結束本節訓練！';
       resObj = {
         agent: 'NutritionAgent',
         reply: `${savedText}${recMeal.reply}`,
@@ -26823,9 +26795,7 @@ const HoldOnAiCoach = {
       if (typeof HoldOnNutritionEngine !== 'undefined') HoldOnNutritionEngine.renderNutritionPage();
       const newSum = HoldOnMcpTools.get_nutrition_summary();
       const newGapP = Math.max(0, (newSum.macros?.protein?.target || 140) - (newSum.macros?.protein?.consumed || 0));
-      const reply = isYue
-        ? `搞掂！已經幫你將【${chosen.foodName}】（${chosen.calories} kcal · 蛋白 ${chosen.protein}g）記落今日飲食。依家今日蛋白質還差 ${newGapP} 克！`
-        : `記帳完成！已將【${chosen.foodName}】（${chosen.calories} kcal／蛋白 ${chosen.protein}g）存入今日飲食表，目前蛋白質只差 ${newGapP} 克！`;
+      const reply = `記錄完成！已將【${chosen.foodName}】（${chosen.calories} kcal／蛋白質 ${chosen.protein}g）存入今日飲食表，目前蛋白質尚缺 ${newGapP} 克！`;
       resObj = {
         agent: 'NutritionAgent',
         reply,
@@ -26845,9 +26815,7 @@ const HoldOnAiCoach = {
           CoachChatBottomSheet.close();
         }
       }, 650);
-      const reply = isYue
-        ? `好，即刻開波！已經啟動【${rName}】，跟住調整後嘅組數同重量順順做就得！`
-        : `沒問題，馬上開始！已為你啟動【${rName}】，照著調整後的組數與休息節奏安心開練！`;
+      const reply = `沒問題，馬上開始！已為您啟動【${rName}】，請依照調整後的組數與休息節奏安心開始訓練！`;
       resObj = {
         agent: 'TrainingAgent',
         reply,
@@ -26883,9 +26851,7 @@ const HoldOnAiCoach = {
       }
       const afterCal = payload.afterTargets?.targetCal || HoldOnNutritionEngine.calculateUserTargets().targetCal;
       const afterPro = payload.afterTargets?.targetProtein || HoldOnNutritionEngine.calculateUserTargets().targetProtein;
-      const reply = isYue
-        ? `已經一次過幫你更新晒檔案同營養目標！體重 ${payload.newWeight} kg，每日熱量目標即時調整為 ${afterCal} kcal（蛋白質 ${afterPro}g），切埋去飲食頁畀你睇新進度！`
-        : `已完成全 App 同步更新！體重設定為 ${payload.newWeight} kg，每日目標已重算為 ${afterCal} kcal（蛋白質 ${afterPro}g），並切換至飲食頁呈現最新配額！`;
+      const reply = `已完成全系統同步更新！體重設定為 ${payload.newWeight} 公斤，每日目標已重新計算為 ${afterCal} kcal（蛋白質 ${afterPro} 克），並已切換至飲食頁面呈現最新配額！`;
       resObj = {
         agent: 'SupervisorAgent',
         reply,
@@ -26912,9 +26878,7 @@ const HoldOnAiCoach = {
           CoachChatBottomSheet.close();
         }
       }, 650);
-      const reply = isYue
-        ? `已經帶你去商店並幫你高亮標記【${gName}】${wantAdd ? '，順便幫你加入裝備清單啦' : '，你可以直接點「加入清單」保存'}！`
-        : `已帶你前往商店並高亮顯示【${gName}】${wantAdd ? '，同時幫你加入裝備清單囉' : '，點擊「加入清單」即可保存'}！`;
+      const reply = `已帶您前往商店並標示【${gName}】${wantAdd ? '，同時已加入您的裝備清單' : '，點擊「加入清單」即可保存'}！`;
       resObj = {
         agent: 'SupervisorAgent',
         reply,

@@ -381,9 +381,7 @@ export function buildCoachSystemPrompt(langKey, coachName, context = {}, agentRo
   const langInstruction =
     langKey === 'en'
       ? 'Respond in concise, natural, encouraging American English like a real strength coach beside the rack.'
-      : langKey === 'yue'
-      ? '請以地道自然嘅香港廣東話口語（繁體中文，絕不使用簡體字）回覆，語氣像身邊真人私人健身教練一樣直接有幹勁。'
-      : '請以自然親切的台灣繁體中文口語回覆（絕不使用簡體字），語氣像身旁的真人私人健身教練一樣簡潔有力。';
+      : '請一律使用自然流暢的標準繁體中文國語書面語回覆（必須聽懂廣東話與中英夾雜輸入，但回覆嚴禁使用「嘅、唔、咗、啲、係、冇、睇、開波、搞掂、尋晚、依家、咩」等廣東話口語詞彙，亦嚴禁使用簡體字），語氣像身旁專業的真人私人健身教練一樣簡潔明確。';
 
   const workout = context?.workout && typeof context.workout === 'object' ? context.workout : null;
   let workoutLine = 'User is currently outside an active set or browsing.';
