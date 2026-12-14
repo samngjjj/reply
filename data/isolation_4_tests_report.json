@@ -1,0 +1,42 @@
+{
+  "generatedAt": "2026-12-02 16:31:13",
+  "passed": 5,
+  "total": 5,
+  "results": [
+    {
+      "id": "0",
+      "title": "底層分區索引、JWT 防越權與 MCP 系統層硬注入檢查",
+      "passed": true,
+      "durationMs": 69.9,
+      "detail": "6 張核心業務表全數具備 user_id 與 (user_id, record_date) 複合索引；未登入攔截 401；8 個 MCP 工具零暴露 userId 且偽造 userId 觸發 -32003 攔截"
+    },
+    {
+      "id": "1",
+      "title": "同機秒切帳號測試（UI 登出強制清零 + Bootstrap 拉取隔離）",
+      "passed": true,
+      "durationMs": 13714.5,
+      "detail": "帳號 A (c155b685) 建立胸推課表並打卡 1 組 → 登出瞬間 useCoachStore/useVoiceOrbStore/localStorage 100% 清零 → 秒切帳號 B (f9ca8b6a) 經 /api/user/bootstrap 拉取確認空白初始狀態（0 課表、0 對話、光球無殘留）"
+    },
+    {
+      "id": "2",
+      "title": "專屬傷患記憶隔離測試（帳號 A 手腕痛換器械 vs 帳號 B 標準槓鈴臥推）",
+      "passed": true,
+      "durationMs": 4110.1,
+      "detail": "帳號 A 反映手腕幼臥推痛 → 自動永久禁用 bp 並切換【座姿器械推胸】寫入專屬 episodic_memory；隨即登入帳號 B 講「今日練胸」→ 正常獲派標準【平躺槓鈴臥推 (50.0kg)】，零手腕痛誤判"
+    },
+    {
+      "id": "3",
+      "title": "並發語音請求測試（同秒雙端按住光球：A 休息 vs B 練背）",
+      "passed": true,
+      "durationMs": 2595.5,
+      "detail": "雙線程同毫秒並發通過：帳號 A「今日好攰唔練」→ SKIP_OR_REST（零課表寫入）；帳號 B「今日想練背」→ CREATE_WORKOUT 獲派【滑輪下拉 (50.0kg)】，雙方對話與課表零串流污染"
+    },
+    {
+      "id": "4",
+      "title": "管理員後台核對（RBAC 權限分流 + 按 user_id 檢視五維度紀錄）",
+      "passed": true,
+      "durationMs": 706.5,
+      "detail": "普通角色存取 /api/admin/* 全數攔截 (HTTP 403)；管理員後台成功按 user_id 獨立檢視帳號 A 與帳號 B 之訓練、飲食、休息、傷患記憶與 AI 遙測紀錄"
+    }
+  ]
+}

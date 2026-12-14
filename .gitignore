@@ -5,8 +5,16 @@ node_modules/
 .vercel/
 *.db
 *.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
 _tts_cache/
 __pycache__/
 *.pyc
+*.pyo
 *.bak
+*.log
 cloudflared.exe
+.DS_Store
+Thumbs.db

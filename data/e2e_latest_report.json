@@ -1,0 +1,74 @@
+{
+  "generatedAt": "2026-12-01 21:17:09",
+  "baseUrl": "http://127.0.0.1:3000",
+  "totalDurationMs": 13870.0,
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "passRatePct": 100.0,
+    "intentPassed": 6,
+    "intentTotal": 6,
+    "bilingualPassed": 4,
+    "bilingualTotal": 4
+  },
+  "traceIds": [
+    "tr_cca6dc8afc4a",
+    "tr_c04bbb619cd4",
+    "tr_672cbd729fd1",
+    "tr_40efae405e6b",
+    "tr_56336cf45089",
+    "tr_78a0c9513b70",
+    "tr_c9da5ac22add"
+  ],
+  "scenarios": [
+    {
+      "id": "1",
+      "name": "記憶隔離與體型特徵驗證",
+      "passed": true,
+      "durationMs": 2930.4,
+      "detail": "User A 觸發低肩剪力【座姿器械推胸】(肩壓=1) + 護腕（橫跨腕關節、槓壓掌根）；User B 零洩漏且跨帳號請求返回 HTTP 403",
+      "bilingual": false
+    },
+    {
+      "id": "2",
+      "name": "多 Agent 協作與 System 2 護欄攔截",
+      "passed": true,
+      "durationMs": 2902.3,
+      "detail": "觸發 MULTI_AI_SYNC (nutrition,recovery,training)；System 2 駁回 PR 鎖定 60.0kg，組數 4→3 組 (-25%)，次數 8–10 下",
+      "bilingual": false
+    },
+    {
+      "id": "3",
+      "name": "抽象／拒練意圖與歡迎詞隔離測試",
+      "passed": true,
+      "durationMs": 1660.8,
+      "detail": "Case A: SKIP_OR_REST 零寫入零催促；Case B: 觸發先診斷鎖定(單一問句)且課表 60kg×4組 未被擅改",
+      "bilingual": true
+    },
+    {
+      "id": "4",
+      "name": "訓練中突發關節痛兩層降級（Two-Tier Fallback）",
+      "passed": true,
+      "durationMs": 2315.4,
+      "detail": "Tier 2 降階成功：平躺啞鈴臥推(20kg) → 座姿器械推胸(20.0kg，係數 1.15)，已寫入 DB 課表與 episodicExceptions",
+      "bilingual": true
+    },
+    {
+      "id": "5",
+      "name": "中英夾雜（Code-switching）複合指令與人設一致性",
+      "passed": true,
+      "durationMs": 2489.4,
+      "detail": "雙任務同步入庫：Lat Pulldown → 65kg×4組 + Protein Shake(25.0g蛋白)；人設=阿強 (粵語特徵命中 5 項)",
+      "bilingual": true
+    },
+    {
+      "id": "6",
+      "name": "飲食紀錄閉環查詢（蛋白質誤差 = 0）",
+      "passed": true,
+      "durationMs": 1554.6,
+      "detail": "資料庫精準吻合：已攝取 38g / 目標 100g → 尚差 62g（誤差 = 0g），回覆準確引用 62g",
+      "bilingual": true
+    }
+  ]
+}

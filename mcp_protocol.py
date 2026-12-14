@@ -1001,7 +1001,7 @@ class HoldOnMCPServer:
                         "tools": {"listChanged": True},
                         "resources": {"subscribe": False, "listChanged": True},
                     },
-                    "serverInfo": {"name": "holdon-coach-mcp", "version": "1.2.0"},
+                    "serverInfo": {"name": "reply-mcp", "version": "1.2.0"},
                     "agentRole": role,
                 }
                 return None if req_id is None else jsonrpc_result(req_id, res)

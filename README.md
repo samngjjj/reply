@@ -1,24 +1,121 @@
 # Reply — Hands-Free AI Strength Coach
 
-Apple 官網極簡風格 × GSAP ScrollTrigger 產品介紹頁，搭配 **Reply** 免動手語音私人重訓教練應用程式、標準 **MCP (Model Context Protocol) + RAG** 多代理架構，以及 Vercel Serverless 雲端／本地 Ollama 雙模後端。
+**Group 06**: 吳宇燊 · 張菀庭 · 劉姿伶 · 洪立恩  
+**Live Product Showcase**: https://reply-fit.vercel.app/ · **Live App**: https://reply-fit.vercel.app/app · **A3 Booth Poster**: [`docs/Group_06_Reply_Poster.pdf`](docs/Group_06_Reply_Poster.pdf)
 
-- 產品官網首頁：https://reply-fit.vercel.app/
-- 行動應用程式入口：https://reply-fit.vercel.app/app
+> **Reply** is a voice-first strength training, nutrition, and recovery coach powered by **MCP (`2025-03-26`, JSON-RPC 2.0 + Resources/Annotations + Jaccard × Priority RAG)** and a **Fast-Slow System 1 / System 2 Multi-Agent Verification Pipeline** — eliminating mid-set manual typing, LLM weight/macro hallucinations, and cross-account context leakage.
 
-## 檔案說明
-- `index.html`：Reply 產品官網首頁（GSAP 3.12 + ScrollTrigger 動效、互動式語音私教舞台、Bento 功能體驗與方案定價）。
-- `app.html`：Reply 獨立行動版健身應用程式（支援獨立帳號註冊／登入／修改密碼、登出快取清零、多帳號記憶隔離、懸浮語音光球與降級提示）。
-- `api/tts.js`：免費 Edge-TTS 自然神經人聲合成端點（`GET` / `POST /api/tts`，免 API Key）。
-- `api/coach/chat/stream.js`：SSE 即時串流私人教練對話端點（Cloudflare Workers AI / Gemini 雲端優先 + Quota 熔斷自動降級、請求級無狀態隔離與關節保護降階）。
-- `api/gateway.js`：獨立帳密驗證（`/api/auth/*`）、個人初始同步（`/api/user/bootstrap`）、管理員稽核（`/api/admin/*`）、標準 MCP JSON-RPC 2.0（`/mcp` 含 `tools/*` 與 `resources/*`）、RAG 檢索（`/api/rag/search`）、語意路由（`/api/coach/route`）、語音辨識（`/api/stt`）與餐點辨識（`/api/vision/analyze-meal`）。
-- `api/_lib/rag.js`：Week 12 MCP + RAG 引擎（`annotations` 角色與優先權過濾、中英粵同義詞動態擴展、Lexical Jaccard × Priority 排序、嚴格 Zero-Overlap 過濾、Provenance 溯源與後端隔離 Graceful Degradation）。
-- `api/_lib/isolation.js`：PBKDF2 密碼雜湊、HS256 JWT / HttpOnly Cookie 驗證、多帳號分區狀態、8 個 Server-Injected MCP 工具與確定性關節安全護欄。
-- `api/_lib/gemini.js`：Cloudflare Workers AI / Gemini 多模型探索、429 Quota 冷卻熔斷器與故障轉移輔助函式。
-- `data/rag_knowledge/`：附帶 MCP `annotations`（`audience`、`priority`、`lastModified`）與 `uri` 的運動科學種子庫、8 份實證生物力學／飲食指南 Markdown 及動作參數檔。
-- `data/week12_rag_eval_report.json`：12 題中英粵＋負樣本 RAG 量化評測報表（Macro Precision / Recall / F1）。
-- `server.py`、`mcp_protocol.py`、`mcp_stdio_server.py`：本地 Python Fast/Slow 後端與標準 `stdio` 解耦 MCP 伺服器（支援雲端優先＋本機 Ollama 自動降級）。
-- `tests/eval_week12_mcp_rag.py`：Week 12 MCP + RAG 自動化驗證與 Precision/Recall/F1 基準測試腳本。
-- `assets/onboarding/`：產品介紹與訓練情境高畫質攝影素材。
-- `icon.svg`、`manifest.json`、`package.json`：Reply 品牌圖示、PWA 設定與套件宣告。
-- `vercel.json`：Vercel 靜態資源、`data/rag_knowledge/**` 打包與 `/api/*`、`/mcp` Serverless Functions 路由設定。
-- `.env.example`：環境變數範本（實際金鑰請設定於 Vercel 後台或本地 `.env`，切勿提交進 Git）。
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    U["User & Voice Edge<br/>(Reply App + 3D Holographic AI Orb)"] -->|"16kHz Anti-Aliased WAV + JWT"| R["Jev Semantic Router<br/>(System 1 Fast-Path vs. System 2 Multi-Sync)"]
+    R --> A1["Training Agent<br/>(6 Scoped Tools)"]
+    R --> A2["Nutrition Agent<br/>(4 Scoped Tools)"]
+    R --> A3["Recovery Agent<br/>(3 Scoped Tools)"]
+    A1 --> C["AsyncMCPClient<br/>(asyncio.gather + _pending_futures)"]
+    A2 --> C
+    A3 --> C
+    C -->|"JSON-RPC 2.0 + Server-Injected user_id"| S["HoldOnMCPServer<br/>(MCP 2025-03-26 · tools/* & resources/*)"]
+    S -->|"-32003 FORBIDDEN_SCOPE + ROLE_TOOL_ALLOWLIST"| G["scope: global (Read-Only)<br/>(data/rag_knowledge + Annotations + 50-Exercise Meta)"]
+    S <-->|"WHERE user_id = :uid"| D["scope: user (Partitioned DB)<br/>(workout_logs, diet_logs, rest_logs, chat_history, episodic_memory, telemetry_logs)"]
+    S -->|"Verified Values & Citations"| SUP["Supervisor Agent<br/>(System 2 Guardrail: PR Lock, -25% Deload, Tier-2 Swap)"]
+    SUP -->|"SSE Stream + Edge-TTS"| U
+```
+
+---
+
+## 8 Deterministic MCP Tools & Week 12 MCP Resources
+
+Every load adjustment, exercise fallback, macro computation, and database mutation executes deterministically inside MCP tools. `user_id` is **never exposed to LLM arguments** — it is injected server-side from the verified session (`-32003 FORBIDDEN_SCOPE` blocks any forged `userId`). Knowledge retrieval uses **MCP Resources (`resources/list`, `resources/read`)**, **Annotations (`audience`, `priority`, `lastModified`)**, CJK/Cantonese/English synonym expansion, and strict Zero-Overlap filtering (`api/_lib/rag.js` & `mcp_stdio_server.py`).
+
+| MCP Tool | Purpose | Allowed Agent Roles |
+| :--- | :--- | :--- |
+| `mcp_get_holistic_readiness` | Aggregates sleep hours, fatigue & injury profile into recovery readiness & deload factor | `SUPERVISOR`, `TRAINING`, `RECOVERY` |
+| `mcp_compute_double_progression` | Deterministic `8–12` rep double-progression load/set recommendation | `SUPERVISOR`, `TRAINING` |
+| `mcp_execute_joint_fallback` | Two-tier safe exercise substitution (`Tier 1` dumbbell / `Tier 2` machine with load ratio) | `SUPERVISOR`, `TRAINING` |
+| `mcp_commit_episodic_memory` | Stores long-term user-specific injuries/preferences into `episodic_memory` | `SUPERVISOR`, `TRAINING`, `DIET`, `RECOVERY` |
+| `mcp_query_nutrition_status` | Queries live SQL/session calorie & protein intake and exact remaining macro gap | `SUPERVISOR`, `DIET`, `NUTRITION` |
+| `mcp_query_coach_rag` | Retrieves annotated sports science rules & citations (`scope: "global"`) | `SUPERVISOR`, `TRAINING`, `DIET`, `RECOVERY` |
+| `mcp_update_workout_plan` | Commits verified sets, weights, and exercise swaps into `workout_logs` | `SUPERVISOR`, `TRAINING` |
+| `mcp_log_meal` | Records meal calories & macros into `diet_logs` | `SUPERVISOR`, `DIET`, `NUTRITION` |
+
+---
+
+## Verified Benchmark Results
+
+All numbers below come directly from the automated benchmark reports committed in [`data/`](data/):
+
+1. **Multi-Agent E2E Suite (`data/e2e_latest_report.json`)**:
+   - **100% Pass Rate**: `6 / 6` multi-agent scenarios passed (`6 / 6` intent routing accuracy, `4 / 4` bilingual Cantonese/Mandarin tests).
+   - **Real-Time Response Speed**: **`0.35 s` (`347 ms`)** fastest System 1 Fast-Path turn (`tr_40efae405e6b` in `telemetry_logs`); **`2.3 s`** average turn across all 6 E2E multi-agent verification scenarios (`13,870 ms` total).
+   - **Deterministic Nutrition & Safety Guardrails**: **`0 g`** protein calculation error (`38 g / 100 g → 62 g` remaining), automatic **`-25%` set deload** (`4 → 3` sets) with PR lock under fatigue, and automatic Tier-2 joint fallback (`1.15×` coefficient).
+2. **Multi-Tenant Security Isolation (`data/isolation_4_tests_report.json`)**:
+   - **5 / 5 Scenarios Passed**: Zero cross-user leakage on fast account switching (`useCoachStore.resetAll()` + `/api/user/bootstrap`), isolated injury memory (`bp` permanently banned only for User A), concurrent voice requests, and strict `HTTP 401/403` + `-32003` enforcement.
+3. **Week 12 MCP + RAG Evaluation (`data/week12_rag_eval_report.json`)**:
+   - **12 Queries (Cantonese / Mandarin / English + Negative Samples)**: **Macro Precision `0.75` · Macro Recall `0.9167` · Macro F1 `0.8056`**.
+
+---
+
+## Repository Structure
+
+```text
+reply/
+├── index.html                        # Reply landing page (2.5D parallax, keynote hero, 3D holographic orb)
+├── app.html                          # Reply standalone mobile/web app (3D FloatingAIOrb, voice DSP, isolation)
+├── icon.svg / manifest.json          # Reply vector brand mark & PWA manifest
+├── vercel.json                       # Vercel static routing, rag_knowledge bundling & /api/* /mcp rewrites
+├── package.json / package-lock.json  # Node >= 20 runtime & msedge-tts dependency
+├── .env.example                      # Environment variable template (Gemini, Cloudflare AI, DashScope, Ollama)
+├── api/
+│   ├── gateway.js                    # Auth, bootstrap, admin audit, /mcp, /api/rag/search, STT & vision
+│   ├── tts.js                        # Neural Edge-TTS endpoint (GET/POST /api/tts)
+│   ├── coach/chat/stream.js          # Stateless SSE streaming coach endpoint + cloud quota failover
+│   └── _lib/
+│       ├── gemini.js                 # Gemini / Cloudflare Workers AI discovery, cooldown & failover
+│       ├── isolation.js              # PBKDF2 hashing, HS256 JWT & deterministic guardrails
+│       └── rag.js                    # Week 12 MCP + RAG engine (annotations, synonym expansion, Jaccard ranking)
+├── mcp_protocol.py                   # Standard MCP 2025-03-26 Server, AsyncMCPClient & 8 deterministic tools
+├── mcp_stdio_server.py               # Standalone stdio MCP server entry point
+├── server.py                         # Full local Python server, SQLite (6 user-partitioned tables) & Ollama hub
+├── data/
+│   ├── rag_knowledge/                # Annotated sports science guides (8 Markdown docs + JSON seeds)
+│   ├── e2e_latest_report.json        # Committed 6-scenario E2E verification report
+│   ├── isolation_4_tests_report.json # Committed 5-scenario multi-tenant isolation report
+│   └── week12_rag_eval_report.json   # Committed 12-query Week 12 MCP + RAG precision/recall/F1 report
+├── tests/
+│   ├── e2e_coach_verification.py     # Multi-agent & System 2 guardrail E2E suite
+│   ├── verify_4_isolation_tests.py   # Multi-tenant & MCP security isolation suite
+│   └── eval_week12_mcp_rag.py        # Week 12 MCP + RAG precision/recall/F1 evaluation script
+├── docs/
+│   └── Group_06_Reply_Poster.pdf     # A3 Print-Ready Booth Poster (297 × 420 mm)
+└── assets/onboarding/                # Curated high-resolution training photography
+```
+
+---
+
+## Quick Start
+
+### Option A — Live Cloud Deployment (Vercel)
+Open **[https://reply-fit.vercel.app/](https://reply-fit.vercel.app/)** (or go straight to **[https://reply-fit.vercel.app/app](https://reply-fit.vercel.app/app)**).  
+If self-hosting on Vercel, configure the variables from [`.env.example`](.env.example) (`GEMINI_API_KEY`, optional Cloudflare / DashScope keys) in your Vercel Project Settings.
+
+### Option B — Local Python + SQLite + MCP Server
+```bash
+# Start the local backend + SQLite + HoldOnMCPServer on http://localhost:3000
+python -u server.py
+```
+
+### Run Automated Verification Suites
+```bash
+# 1. Multi-Agent & System 2 Safety E2E Suite (6 scenarios)
+python tests/e2e_coach_verification.py
+
+# 2. Multi-Tenant & MCP Security Isolation Suite (5 scenarios)
+python tests/verify_4_isolation_tests.py
+
+# 3. Week 12 MCP + RAG Precision / Recall / F1 Evaluation (12 queries)
+python tests/eval_week12_mcp_rag.py
+```
