@@ -10071,7 +10071,7 @@
 
             <!-- User Quick Card -->
             <div style="display:flex; align-items:center; gap:12px; background:rgba(0,0,0,0.25); padding:12px; border-radius:12px; border:1px solid rgba(255,255,255,0.06);">
-              <div class="user-avatar-badge" id="settings-user-avatar" style="width:46px; height:46px; font-size:1.1rem; border-radius:12px; background:#2563eb; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:800;">AL</div>
+              <div class="user-avatar-badge" id="settings-user-avatar" style="width:46px; height:46px; flex-shrink:0; overflow:hidden; font-size:1.1rem; border-radius:12px; background:#2563eb; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:800;">AL</div>
               <div style="flex:1; min-width:0;">
                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                   <span style="font-size:1.05rem; font-weight:800; color:#fff;" id="settings-user-name">Alex</span>
@@ -22559,7 +22559,10 @@ const HoldOnThemeEngine = {
     });
     const label = document.getElementById('current-font-size-label');
     if (label) {
-      label.innerText = this.fontSize === 'large' ? '大字體 112%' : (this.fontSize === 'xlarge' ? '特大字體 125%' : '標準 100%');
+      const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+      label.innerText = isEn
+        ? (this.fontSize === 'large' ? 'Large 112%' : (this.fontSize === 'xlarge' ? 'XL 125%' : 'Default 100%'))
+        : (this.fontSize === 'large' ? '大字體 112%' : (this.fontSize === 'xlarge' ? '特大字體 125%' : '標準 100%'));
     }
   }
 };
@@ -29188,10 +29191,14 @@ function loadSettingsProfileData() {
     const realUname = currentActiveUser.username || user.username || '';
     const hasPw = Boolean(currentActiveUser.hasPassword || realUname);
 
+    const dispName = (isEn && (!user.name || user.name === '學員'))
+      ? (realUname || 'Member')
+      : (user.name || realUname || (isEn ? 'Member' : '學員'));
     if (avatarEl) {
-      avatarEl.innerText = (user.name || realUname || 'U').slice(0, 2).toUpperCase();
+      const rawInit = (isEn && user.name === '學員') ? (realUname || 'M') : (user.name || realUname || 'U');
+      avatarEl.innerText = String(rawInit).slice(0, 2).toUpperCase();
     }
-    if (nameEl) nameEl.innerText = user.name || realUname || (isEn ? 'Member' : '學員');
+    if (nameEl) nameEl.innerText = dispName;
     if (accTagEl) {
       accTagEl.innerText = realUname ? `@${realUname}` : (isEn ? 'No password set' : '尚未設定帳密');
       accTagEl.style.color = realUname ? '#93c5fd' : '#fbbf24';
@@ -29969,8 +29976,11 @@ const HoldOnI18n = {
     '自動跟隨系統': 'System',
     '標準': 'Default',
     '標準 100%': 'Default 100%',
+    '標準字體 100%': 'Default 100%',
     '大字': 'Large',
-    '特大': 'Extra Large',
+    '大字體 112%': 'Large 112%',
+    '特大': 'XL',
+    '特大字體 125%': 'XL 125%',
     'Reply 訓練與飲食追蹤': 'Reply Workout & Nutrition Tracker',
     '教練語言': 'App & Coach Language',
     '繁體中文（支援粵語輸入）': '繁體中文',
@@ -30205,6 +30215,9 @@ const HoldOnI18n = {
           if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEXTAREA' || tag === 'CODE') {
             return NodeFilter.FILTER_REJECT;
           }
+          if (p.closest('.user-avatar-badge, .header-account-avatar, #settings-user-avatar, #header-user-avatar')) {
+            return NodeFilter.FILTER_REJECT;
+          }
           // Preserve user/AI chat bubbles verbatim except the dynamic welcome banner
           if (p.closest('#ai-chat-history') && !p.closest('.ai-welcome-banner')) {
             return NodeFilter.FILTER_REJECT;
@@ -30298,6 +30311,7 @@ const HoldOnI18n = {
     safeCall(() => { if (typeof renderRoutinesPage === 'function') renderRoutinesPage(); });
     safeCall(() => { if (typeof renderHistory === 'function') renderHistory(); });
     safeCall(() => { if (typeof loadSettingsProfileData === 'function') loadSettingsProfileData(); });
+    safeCall(() => { if (typeof HoldOnThemeEngine !== 'undefined') HoldOnThemeEngine.updateUI(); });
     safeCall(() => { if (typeof HoldOnMemoryEngine !== 'undefined') HoldOnMemoryEngine.renderOwnMemoriesInSettings(); });
     safeCall(() => { if (typeof HoldOnNutritionEngine !== 'undefined') HoldOnNutritionEngine.renderNutritionPage(); });
     safeCall(() => { if (typeof HoldOnRecoveryEngine !== 'undefined') HoldOnRecoveryEngine.renderRecoveryPage(); });
