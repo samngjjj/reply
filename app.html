@@ -1035,6 +1035,75 @@
       border-color: rgba(59, 130, 246, 0.5);
     }
 
+    /* Live Voice Call Header Toggle & Floating HUD */
+    .header-call-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      flex-shrink: 0;
+    }
+    .header-call-btn:hover {
+      transform: scale(1.05);
+    }
+    .header-call-btn.active {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: #10b981;
+      color: #34d399;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22), 0 0 14px rgba(16, 185, 129, 0.35);
+    }
+    #coach-sheet-call-btn.active {
+      background: rgba(16, 185, 129, 0.24);
+      border-color: #10b981;
+      color: #34d399;
+    }
+    #live-call-hud {
+      position: fixed;
+      top: 62px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: calc(100vw - 24px);
+      z-index: 9500;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px 6px 12px;
+      border-radius: 999px;
+      background: rgba(6, 22, 18, 0.92);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(16, 185, 129, 0.48);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      color: #ecfdf5;
+      font-size: 0.74rem;
+      font-weight: 700;
+    }
+    #live-call-hud.active {
+      display: flex;
+    }
+    .live-call-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10b981;
+      flex-shrink: 0;
+      box-shadow: 0 0 8px #10b981;
+      animation: liveCallPulse 1.4s ease-in-out infinite;
+    }
+    @keyframes liveCallPulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.55; }
+    }
+    .live-call-end-btn {
+      flex-shrink: 0;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(239, 68, 68, 0.22);
+      color: #fca5a5;
+      font-size: 0.7rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
     /* Global Settings Center Styles */
     .settings-section-card {
       background: rgba(255, 255, 255, 0.03);
@@ -7882,11 +7951,14 @@
       </span>
       <span style="letter-spacing:-0.025em;">Reply</span>
     </div>
-    <div id="header-actions" style="display:flex; align-items:center; gap:8px;">
+    <div id="header-actions" style="display:flex; align-items:center; gap:5px;">
       <button id="finish-btn" class="btn-finish" style="display:none;" onclick="finishWorkout()">完成訓練</button>
       <button type="button" class="header-account-pill" id="header-account-pill" onclick="handleHeaderAccountClick()" title="帳號與個人設定">
         <span class="header-account-avatar" id="header-user-avatar">R</span>
         <span id="header-user-name" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">登入 / 註冊</span>
+      </button>
+      <button type="button" class="header-settings-btn header-call-btn" id="header-live-call-btn" onclick="HoldOnVoiceEngine.toggleHandsFreeMode()" title="保持通話（全語音免動手）" aria-label="保持通話">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
       </button>
       <button type="button" class="header-lang-pill" id="header-lang-toggle" onclick="HoldOnI18n.toggle()" title="切換語言 / Switch Language" aria-label="Switch Language">EN</button>
       <button class="header-settings-btn" onclick="openSettingsPage()" id="header-settings-btn" title="設定" aria-label="設定">
@@ -7894,6 +7966,13 @@
       </button>
     </div>
   </header>
+
+  <!-- Continuous Voice Call Live HUD -->
+  <div id="live-call-hud" role="status" aria-live="polite">
+    <span class="live-call-dot" aria-hidden="true"></span>
+    <span id="live-call-hud-text" style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">通話聆聽中...</span>
+    <button type="button" class="live-call-end-btn" onclick="HoldOnVoiceEngine.setHandsFreeMode(false)">掛斷</button>
+  </div>
 
   <!-- ============================================================
        PAGE 1: ROUTINES LAUNCHER (APPLE EDITORIAL WORKOUT HUB)
@@ -9597,6 +9676,7 @@
         <!-- Center Dock Target for Seamless FloatingAIOrb Transition -->
         <div class="coach-sheet-orb-dock" id="coach-sheet-orb-dock" aria-hidden="true"></div>
         <div class="coach-sheet-actions">
+          <button type="button" class="coach-sheet-icon-btn" id="coach-sheet-call-btn" onclick="HoldOnVoiceEngine.toggleHandsFreeMode()" title="保持通話模式">📞</button>
           <button type="button" class="coach-sheet-icon-btn" onclick="openAiCoachSettingsModal()" title="教練設定">⚙️</button>
           <button type="button" class="coach-sheet-icon-btn" onclick="HoldOnAiCoach.clearChatHistory()" title="清空對話">🗑️</button>
           <button type="button" class="coach-sheet-icon-btn" onclick="CoachChatBottomSheet.close()" title="關閉">✕</button>
@@ -17599,9 +17679,6 @@ function discardWorkout() {
   if (confirm("確定放棄目前訓練？")) {
     clearInterval(workoutTimer);
     stopRestTimer();
-    if (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.handsFreeMode) {
-      HoldOnVoiceEngine.setHandsFreeMode(false);
-    }
     currentWorkout = null;
     document.getElementById('finish-btn').style.display = 'none';
     switchTab('workout');
@@ -22702,6 +22779,7 @@ const HoldOnVoiceEngine = {
   bargeInEnabled: localStorage.getItem('holdon_barge_in') !== 'false',
   autoAskEnabled: localStorage.getItem('holdon_auto_ask') !== 'false',
   handsFreeMode: false,
+  _liveCallResumeTimer: null,
   _recognitionManualStop: false,
   _webSpeechFailed: false,
   _isCapturingAudio: false,
@@ -22732,19 +22810,77 @@ const HoldOnVoiceEngine = {
       btn.classList.toggle('active', this.handsFreeMode);
       btn.innerText = this.handsFreeMode ? '免動手：開' : '免動手：關';
     }
+    const hdrBtn = document.getElementById('header-live-call-btn');
+    if (hdrBtn) hdrBtn.classList.toggle('active', this.handsFreeMode);
+    const sheetBtn = document.getElementById('coach-sheet-call-btn');
+    if (sheetBtn) sheetBtn.classList.toggle('active', this.handsFreeMode);
+    this.updateLiveCallHud(this.isSpeaking ? 'speaking' : (this.isListening ? 'listening' : 'idle'));
     if (!this.isListening && !this.isSpeaking) {
       HoldOnAiCoach.updateVoiceUI('idle');
     }
   },
 
+  updateLiveCallHud(state = 'idle', transcript = '') {
+    const hud = document.getElementById('live-call-hud');
+    const txtEl = document.getElementById('live-call-hud-text');
+    const hdrBtn = document.getElementById('header-live-call-btn');
+    const sheetBtn = document.getElementById('coach-sheet-call-btn');
+    if (hdrBtn) hdrBtn.classList.toggle('active', this.handsFreeMode);
+    if (sheetBtn) sheetBtn.classList.toggle('active', this.handsFreeMode);
+    if (!hud) return;
+    hud.classList.toggle('active', this.handsFreeMode);
+    if (!this.handsFreeMode || !txtEl) return;
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    const endBtn = hud.querySelector('.live-call-end-btn');
+    if (endBtn) endBtn.innerText = isEn ? 'End' : '掛斷';
+    const snip = String(transcript || '').trim();
+    if (snip && (state === 'interim' || state === 'transcribing' || state === 'speaking')) {
+      txtEl.innerText = snip.length > 36 ? snip.slice(0, 35) + '…' : snip;
+      return;
+    }
+    if (state === 'speaking') {
+      txtEl.innerText = isEn ? '🔊 Coach replying…' : '🔊 教練回覆中…';
+    } else if (state === 'transcribing' || (typeof HoldOnAiCoach !== 'undefined' && HoldOnAiCoach.isProcessing)) {
+      txtEl.innerText = isEn ? '🧠 Executing command…' : '🧠 識別執行中…';
+    } else {
+      txtEl.innerText = isEn ? '🎙️ Live Call · Speak anytime' : '🎙️ 通話聆聽中，請直接下指令…';
+    }
+  },
+
+  _resumeLiveCallIfNeeded(delayMs = 300) {
+    if (this._liveCallResumeTimer) {
+      clearTimeout(this._liveCallResumeTimer);
+      this._liveCallResumeTimer = null;
+    }
+    if (!this.handsFreeMode || this._recognitionManualStop) return;
+    this._liveCallResumeTimer = setTimeout(() => {
+      this._liveCallResumeTimer = null;
+      const busy = (typeof HoldOnAiCoach !== 'undefined' && HoldOnAiCoach.isProcessing);
+      if (this.handsFreeMode && !this._recognitionManualStop && !this.isSpeaking && !this.isListening && !this._isCapturingAudio && !busy) {
+        this.startListening();
+      }
+    }, delayMs);
+  },
+
   setHandsFreeMode(enabled) {
-    this.handsFreeMode = !!enabled;
-    this.updateHandsFreeUI();
+    const next = !!enabled;
+    if (this._liveCallResumeTimer) {
+      clearTimeout(this._liveCallResumeTimer);
+      this._liveCallResumeTimer = null;
+    }
+    this.handsFreeMode = next;
     if (this.handsFreeMode) {
+      this.unlockAudioSync();
       this._recognitionManualStop = false;
+      this.updateHandsFreeUI();
+      this.updateLiveCallHud('listening');
       this.startListening();
     } else {
+      this._recognitionManualStop = true;
+      this.stopSpeaking();
       this.stopListening();
+      this.updateHandsFreeUI();
+      this.updateLiveCallHud('idle');
     }
   },
 
@@ -23414,10 +23550,14 @@ const HoldOnVoiceEngine = {
   },
 
   speak(text, onComplete, langOverride = null) {
+    if (this._isCapturingAudio) {
+      this.stopAudioCapture(false);
+    }
     this.stopSpeaking();
     if (this.voiceMuted) {
       HoldOnAiCoach.updateVoiceUI('idle');
       if (onComplete) onComplete();
+      else if (this.handsFreeMode && !this._recognitionManualStop) this._resumeLiveCallIfNeeded(280);
       return;
     }
 
@@ -23425,6 +23565,7 @@ const HoldOnVoiceEngine = {
     if (!cleanText) {
       HoldOnAiCoach.updateVoiceUI('idle');
       if (onComplete) onComplete();
+      else if (this.handsFreeMode && !this._recognitionManualStop) this._resumeLiveCallIfNeeded(280);
       return;
     }
 
@@ -23482,12 +23623,8 @@ const HoldOnVoiceEngine = {
       HoldOnAiCoach.updateVoiceUI('idle');
       if (onComplete) {
         onComplete();
-      } else if (this.handsFreeMode && !this._recognitionManualStop && typeof currentWorkout !== 'undefined' && currentWorkout) {
-        setTimeout(() => {
-          if (this.handsFreeMode && !this._recognitionManualStop && !this.isSpeaking && !this.isListening) {
-            this.startListening();
-          }
-        }, 250);
+      } else if (this.handsFreeMode && !this._recognitionManualStop) {
+        this._resumeLiveCallIfNeeded(280);
       }
     };
 
@@ -23563,12 +23700,8 @@ const HoldOnVoiceEngine = {
       HoldOnAiCoach.updateVoiceUI('idle');
       if (onComplete) {
         onComplete();
-      } else if (this.handsFreeMode && !this._recognitionManualStop && typeof currentWorkout !== 'undefined' && currentWorkout) {
-        setTimeout(() => {
-          if (this.handsFreeMode && !this._recognitionManualStop && !this.isSpeaking && !this.isListening) {
-            this.startListening();
-          }
-        }, 250);
+      } else if (this.handsFreeMode && !this._recognitionManualStop) {
+        this._resumeLiveCallIfNeeded(280);
       }
     };
     utterance.onerror = () => {
@@ -23576,6 +23709,7 @@ const HoldOnVoiceEngine = {
       this.isSpeaking = false;
       HoldOnAiCoach.updateVoiceUI('idle');
       if (onComplete) onComplete();
+      else if (this.handsFreeMode && !this._recognitionManualStop) this._resumeLiveCallIfNeeded(320);
     };
     window.speechSynthesis.speak(utterance);
   },
@@ -23852,8 +23986,14 @@ const HoldOnVoiceEngine = {
           }
         }
         // In Scheme A Push-to-Talk, NEVER auto-stop on silence while finger is held down!
-        const maxElapsed = (now - this._captureStartMs) > (this._holdToTalkActive ? 30000 : 15000);
-        const silentAfterSpeech = !this._holdToTalkActive && this._vadHasSpeech && (now - this._vadLastSpeechMs > 1350) && (now - this._captureStartMs > 750);
+        // In Continuous Call mode, keep rolling lead-in buffer during silence and auto-submit on pause after speech.
+        if (this.handsFreeMode && !this._holdToTalkActive && !this._vadHasSpeech && (now - this._captureStartMs) > 6000) {
+          if (this._audioChunks.length > 8) this._audioChunks = this._audioChunks.slice(-8);
+          this._captureStartMs = now;
+        }
+        const maxElapsed = (now - this._captureStartMs) > (this._holdToTalkActive ? 30000 : 22000);
+        const pauseThreshold = (this.handsFreeMode && !this._holdToTalkActive) ? 1100 : 1350;
+        const silentAfterSpeech = !this._holdToTalkActive && this._vadHasSpeech && (now - this._vadLastSpeechMs > pauseThreshold) && (now - this._captureStartMs > 650);
         if (silentAfterSpeech || maxElapsed) {
           this.stopAudioCapture(true);
         }
@@ -23910,6 +24050,9 @@ const HoldOnVoiceEngine = {
     const minDur = wasHoldToTalk ? 180 : 350;
     if (!submitAudio || chunks.length === 0 || durMs < minDur) {
       HoldOnAiCoach.updateVoiceUI('idle');
+      if (this.handsFreeMode && !this._recognitionManualStop && !this.isSpeaking) {
+        this._resumeLiveCallIfNeeded(300);
+      }
       return;
     }
 
@@ -23918,7 +24061,9 @@ const HoldOnVoiceEngine = {
       const wavPayload = this.prepareCleanWavPayload(chunks, sr);
       if (wavPayload.empty || !wavPayload.base64) {
         HoldOnAiCoach.updateVoiceUI('idle');
-        if (typeof showSafetyBanner === 'function') {
+        if (this.handsFreeMode && !this._recognitionManualStop) {
+          this._resumeLiveCallIfNeeded(300);
+        } else if (typeof showSafetyBanner === 'function') {
           showSafetyBanner('未聽到清晰語音，請貼近咪高峰再講一次', 'info');
         }
         return;
@@ -23944,13 +24089,17 @@ const HoldOnVoiceEngine = {
         await this.commitVoiceTranscript(data.text.trim(), true);
       } else {
         HoldOnAiCoach.updateVoiceUI('idle');
-        if (typeof showSafetyBanner === 'function') {
+        if (this.handsFreeMode && !this._recognitionManualStop) {
+          this._resumeLiveCallIfNeeded(300);
+        } else if (typeof showSafetyBanner === 'function') {
           showSafetyBanner('未聽到清晰語音，請貼近咪高峰再講一次', 'info');
         }
       }
     } catch (err) {
       HoldOnAiCoach.updateVoiceUI('idle');
-      if (typeof showSafetyBanner === 'function') {
+      if (this.handsFreeMode && !this._recognitionManualStop) {
+        this._resumeLiveCallIfNeeded(500);
+      } else if (typeof showSafetyBanner === 'function') {
         showSafetyBanner('伺服器語音辨識連線逾時，請稍後再試或改用文字輸入', 'warning');
       }
     }
@@ -25292,6 +25441,8 @@ const HoldOnAiCoach = {
   updateVoiceUI(state, meta = {}) {
     const drawerMicBtn = document.getElementById('ai-drawer-mic-btn');
     const drawerInterimBox = document.getElementById('ai-interim-box');
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    const isLive = (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.handsFreeMode);
 
     [drawerMicBtn].forEach(b => {
       if (b) b.classList.remove('active', 'transcribing');
@@ -25299,26 +25450,33 @@ const HoldOnAiCoach = {
 
     if (state === 'listening') {
       if (drawerMicBtn) drawerMicBtn.classList.add('active');
+      const listenLabel = isLive
+        ? (isEn ? 'Live · Listening...' : '通話聆聽中...')
+        : (isEn ? 'Listening...' : '按住說話中...');
       if (typeof FloatingAIOrb !== 'undefined') {
-        FloatingAIOrb.setState('LISTENING', { text: meta.text || '按住說話中...' });
+        FloatingAIOrb.setState('LISTENING', { text: meta.text || listenLabel });
       }
+      if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.updateLiveCallHud('listening', meta.text || '');
     } else if (state === 'transcribing') {
       if (drawerMicBtn) drawerMicBtn.classList.add('transcribing');
       if (typeof FloatingAIOrb !== 'undefined') {
-        FloatingAIOrb.setState('SINGLE_THINKING', { text: meta.text || '理解指令中...' });
+        FloatingAIOrb.setState('SINGLE_THINKING', { text: meta.text || (isEn ? 'Understanding...' : '理解指令中...') });
       }
+      if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.updateLiveCallHud('transcribing', meta.text || '');
     } else if (state === 'speaking') {
       if (typeof FloatingAIOrb !== 'undefined') {
         FloatingAIOrb.setState('SPEAKING', {
-          text: meta.subtitle || this._latestSubtitle || '教練語音回覆中...',
+          text: meta.subtitle || this._latestSubtitle || (isEn ? 'Coach replying...' : '教練語音回覆中...'),
           persona: meta.persona || null
         });
       }
+      if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.updateLiveCallHud('speaking', meta.subtitle || '');
     } else {
       if (drawerInterimBox) drawerInterimBox.style.display = 'none';
       if (typeof FloatingAIOrb !== 'undefined' && !this.isProcessing) {
         FloatingAIOrb.setState('IDLE');
       }
+      if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.updateLiveCallHud('idle');
     }
   },
 
@@ -25340,6 +25498,9 @@ const HoldOnAiCoach = {
     if (interimBox && interimText) {
       interimBox.style.display = 'block';
       interimText.innerText = `🎙️ ${text}`;
+    }
+    if (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.handsFreeMode) {
+      HoldOnVoiceEngine.updateLiveCallHud('interim', text);
     }
   },
 
@@ -25978,7 +26139,7 @@ const HoldOnAiCoach = {
       // Layer 1 & 2: Deterministic Specialist Actions (with transparent thinking steps)
       let agentResult = null;
       const activePendingNow = this.getActivePendingAction();
-      if ((routing.intent === 'CONFIRM_START_WORKOUT' || routing.intent === 'CONFIRM_PENDING_ACTION') && activePendingNow) {
+      if ((routing.intent === 'CONFIRM_START_WORKOUT' || routing.intent === 'CONFIRM_PENDING_ACTION' || (activePendingNow && /^(?:立即開始|現在開始|馬上開始|即刻開始|開始訓練|開波|好呀?|確認|yes|start\s*now)[!！?？。.\s]*$/i.test(text))) && activePendingNow) {
         agentResult = this.confirmPendingAction(text, false, null, routing);
       } else if (
         activePendingNow
@@ -26003,6 +26164,14 @@ const HoldOnAiCoach = {
             { roleKey: 'training', agentLabel: isEnSave ? 'Routines' : '課表儲存', text: isEnSave ? `Saved "${dispTitle}" & highlighted in Training tab` : `已將【${savedTitle}】加入我的課表並切至訓練頁面` }
           ]
         };
+      } else if (routing.intent === 'NAVIGATE_PAGE') {
+        agentResult = this.executeNavigatePageWorkflow(text, routing);
+      } else if (routing.intent === 'LOG_MEAL') {
+        agentResult = this.executeLogMealWorkflow(text, routing);
+      } else if (routing.intent === 'CREATE_WORKOUT') {
+        agentResult = this.executeCreateRoutineWorkflow(text, routing);
+      } else if (routing.intent === 'LOG_RECOVERY') {
+        agentResult = this.executeLogRecoveryWorkflow(text, routing);
       } else if (routing.intent === 'RECOMMEND_ROUTINE') {
         agentResult = this.executeRecommendRoutineWorkflow(text, routing, memCtx, traceIdx);
       } else if (routing.intent === 'FINISH_WORKOUT') {
@@ -26241,6 +26410,9 @@ const HoldOnAiCoach = {
             FloatingAIOrb.setState('IDLE');
           }
         }
+      }
+      if (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.handsFreeMode && !HoldOnVoiceEngine.isSpeaking) {
+        HoldOnVoiceEngine._resumeLiveCallIfNeeded(450);
       }
     }
   },
@@ -27525,6 +27697,395 @@ const HoldOnAiCoach = {
     return resObj;
   },
 
+  executeNavigatePageWorkflow(userInput = '', routing = {}) {
+    const t = String(userInput || '').trim();
+    const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    let uiAction = String(ap.uiAction || 'NONE').toUpperCase();
+    let targetPage = ap.targetPage ? String(ap.targetPage).toLowerCase().trim() : null;
+    if (targetPage === 'null' || targetPage === 'none' || targetPage === '') targetPage = null;
+
+    if (uiAction === 'NONE') {
+      if (/(?:掛斷|結束通話|關閉通話|停止通話|斷開通話|end\s*call|hang\s*up)/i.test(t)) uiAction = 'END_CALL';
+      else if (/(?:切換|轉成?|換成?|改成?|切成?|switch\s+to|use)\s*(?:成|為|到)?\s*(?:英文|英語|english)/i.test(t)) uiAction = 'SET_LANG_EN';
+      else if (/(?:切換|轉成?|換成?|改成?|切成?|switch\s+to|use)\s*(?:成|為|到)?\s*(?:中文|繁體中文|國語|普通話|chinese)/i.test(t)) uiAction = 'SET_LANG_ZH';
+      else if (/(?:打開|開啟|顯示|展開)\s*(?:聊天|對話|教練視窗|對話框)/.test(t)) uiAction = 'OPEN_CHAT';
+      else if (/(?:關閉|收起|縮小|關掉)\s*(?:聊天|對話|教練視窗|對話框)/.test(t)) uiAction = 'CLOSE_CHAT';
+      else if (/(?:空白訓練|自由訓練|empty\s*workout|freestyle)/i.test(t)) uiAction = 'START_EMPTY_WORKOUT';
+      else if (/(?:推薦課表庫|課表套組|運動科學推薦|program\s*library)/i.test(t)) uiAction = 'OPEN_RECOMMENDED_MODAL';
+    }
+
+    if (!targetPage && uiAction === 'NONE') {
+      if (/(?:飲食|營養|記帳|diet|nutrition)/i.test(t)) targetPage = 'nutrition';
+      else if (/(?:休息|恢復|睡眠|準備度|recovery)/i.test(t)) targetPage = 'recovery';
+      else if (/(?:記錄|紀錄|日曆|歷史|records|calendar|history)/i.test(t)) targetPage = 'records';
+      else if (/(?:商店|裝備|store)/i.test(t)) targetPage = 'store';
+      else if (/(?:設定|個人檔案|settings|profile)/i.test(t)) targetPage = 'settings';
+      else targetPage = 'workout';
+    }
+
+    let actionLabel = '';
+    let defaultReply = '';
+    const pageNamesZh = { workout: '訓練頁面', nutrition: '飲食頁面', recovery: '休息恢復頁面', records: '生活紀錄頁面', store: '商店頁面', settings: '個人設定頁面' };
+    const pageNamesEn = { workout: 'Training', nutrition: 'Nutrition', recovery: 'Recovery', records: 'Records', store: 'Store', settings: 'Settings' };
+
+    if (uiAction === 'END_CALL') {
+      if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.setHandsFreeMode(false);
+      actionLabel = isEn ? 'Live Call ended ✓' : '已結束保持通話 ✓';
+      defaultReply = isEn
+        ? 'Okay, ended the live voice call. Tap the phone button anytime you want hands-free control again!'
+        : '好的，已為您結束保持通話模式，需要語音操控時隨時再點擊頂部的通話按鈕即可。';
+    } else if (uiAction === 'SET_LANG_EN') {
+      if (typeof HoldOnI18n !== 'undefined') HoldOnI18n.setLang('en');
+      actionLabel = 'Switched UI & Coach to English ✓';
+      defaultReply = 'Switched the interface and coach voice to English!';
+    } else if (uiAction === 'SET_LANG_ZH') {
+      if (typeof HoldOnI18n !== 'undefined') HoldOnI18n.setLang('zh');
+      actionLabel = '已切換介面與教練語言為繁體中文 ✓';
+      defaultReply = '好的，已將介面與教練語音切換回繁體中文！';
+    } else if (uiAction === 'OPEN_CHAT') {
+      if (typeof CoachChatBottomSheet !== 'undefined') CoachChatBottomSheet.open();
+      actionLabel = isEn ? 'Opened coach chat ✓' : '已展開對話視窗 ✓';
+      defaultReply = isEn ? 'Opened the coach chat panel for you.' : '已為您展開教練對話視窗。';
+    } else if (uiAction === 'CLOSE_CHAT') {
+      if (typeof CoachChatBottomSheet !== 'undefined') CoachChatBottomSheet.close();
+      actionLabel = isEn ? 'Minimized coach chat ✓' : '已收起對話視窗 ✓';
+      defaultReply = isEn ? 'Minimized the chat sheet so you have a full view of the app.' : '已為您收起對話視窗，方便檢視畫面。';
+    } else if (uiAction === 'START_EMPTY_WORKOUT') {
+      if (typeof startNewWorkout === 'function') startNewWorkout(isEn ? 'Freestyle Workout' : '自由訓練', []);
+      if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) CoachChatBottomSheet.close();
+      actionLabel = isEn ? 'Started empty workout ✓' : '已開啟空白自由訓練 ✓';
+      defaultReply = isEn ? 'Started an empty freestyle workout! Tell me which exercise to add first.' : '已為您開啟空白自由訓練，直接告訴我想加入哪個動作即可！';
+    } else if (uiAction === 'OPEN_RECOMMENDED_MODAL') {
+      if (typeof switchTab === 'function') switchTab('workout');
+      if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) CoachChatBottomSheet.close();
+      if (typeof openRecommendedRoutinesModal === 'function') openRecommendedRoutinesModal();
+      actionLabel = isEn ? 'Opened science splits library ✓' : '已開啟科學推薦課表庫 ✓';
+      defaultReply = isEn ? 'Opened the science-backed program splits library for you.' : '已為您開啟運動科學推薦課表庫，歡迎瀏覽。';
+    } else if (targetPage) {
+      if (targetPage === 'settings' && typeof openSettingsPage === 'function') {
+        openSettingsPage();
+      } else if (typeof switchTab === 'function') {
+        switchTab(targetPage);
+      }
+      if (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.handsFreeMode && typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+        setTimeout(() => {
+          if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) CoachChatBottomSheet.close();
+        }, 350);
+      }
+      const pName = isEn ? (pageNamesEn[targetPage] || targetPage) : (pageNamesZh[targetPage] || targetPage);
+      actionLabel = isEn ? `Switched to ${pName} ✓` : `已切換至${pName} ✓`;
+      defaultReply = isEn ? `Switched to ${pName}. What would you like to do next?` : `已為您切換到${pName}，接下來需要我幫忙做什麼呢？`;
+    }
+
+    const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
+    const reply = (uiAction === 'END_CALL' || uiAction === 'SET_LANG_EN' || uiAction === 'SET_LANG_ZH') ? defaultReply : (llmReply || defaultReply);
+    return {
+      agent: 'SupervisorAgent',
+      reply,
+      mcpTitle: isEn ? 'Voice Navigation ✓' : '語音頁面導覽 ✓',
+      mcpAction: actionLabel || (isEn ? 'Executed UI command ✓' : '已執行頁面指令 ✓'),
+      thinkingSteps: [
+        { roleKey: 'router', agentLabel: isEn ? 'Intent' : '語意路由', text: actionLabel || 'Executed UI command' }
+      ]
+    };
+  },
+
+  executeLogMealWorkflow(userInput = '', routing = {}) {
+    const t = String(userInput || '').trim();
+    const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+
+    const h = new Date().getHours();
+    const inferredMealType = h < 10 ? 'breakfast' : (h < 15 ? 'lunch' : (h < 21 ? 'dinner' : 'snack'));
+    const mealType = ['breakfast', 'lunch', 'dinner', 'snack'].includes(ap.mealType) ? ap.mealType : inferredMealType;
+
+    let foodName = (typeof ap.foodName === 'string' && ap.foodName.trim()) ? ap.foodName.trim() : '';
+    let calories = Number(ap.calories || 0);
+    let protein = Number(ap.protein || 0);
+    let carbs = Number(ap.carbs || 0);
+    let fat = Number(ap.fat || 0);
+
+    const hasSugarFreeDrink = /(?:無糖可樂|零卡可樂|zero|diet\s*coke|coke\s*zero|無糖綠茶|無糖烏龍|黑咖啡)/i.test(t);
+
+    if (!foodName || !(calories > 0)) {
+      const calM = t.match(/(\d+(?:\.\d+)?)\s*(?:大卡|卡路里|kcal)/i);
+      const proM = t.match(/(?:蛋白質?|protein)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*g?/i) || t.match(/(\d+(?:\.\d+)?)\s*g?\s*(?:蛋白質?|protein)/i);
+
+      if (calM) {
+        calories = Math.round(parseFloat(calM[1]));
+        protein = proM ? Math.round(parseFloat(proM[1])) : Math.max(5, Math.round(calories * 0.25 / 4));
+        carbs = Math.round(calories * 0.45 / 4);
+        fat = Math.round(calories * 0.30 / 9);
+        foodName = t.replace(/^(?:幫我?|請)?(?:記錄|記一下|寫入)\s*(?:早餐|午餐|晚餐|點心|飲食)?\s*[:：]?/i, '').trim() || (isEn ? 'Logged Meal' : '語音記錄餐點');
+      } else {
+        const mealCatalog = [
+          { re: /麥香魚.*(?:套餐|薯條|combo)|filet[- ]o[- ]fish.*(?:meal|combo)/i, name: isEn ? 'McDonald\'s Filet-O-Fish Meal' : '麥當勞麥香魚套餐', cal: 710, p: 19, c: 80, f: 34 },
+          { re: /麥香魚|filet[- ]o[- ]fish/i, name: isEn ? 'McDonald\'s Filet-O-Fish' : '麥當勞麥香魚漢堡', cal: 340, p: 15, c: 37, f: 14 },
+          { re: /大麥克.*(?:套餐|combo)|big\s*mac.*(?:meal|combo)/i, name: isEn ? 'McDonald\'s Big Mac Meal' : '麥當勞大麥克套餐', cal: 890, p: 30, c: 92, f: 44 },
+          { re: /大麥克|big\s*mac/i, name: isEn ? 'McDonald\'s Big Mac' : '麥當勞大麥克', cal: 530, p: 25, c: 46, f: 27 },
+          { re: /(?:勁辣雞腿堡|麥脆雞|麥克雞塊).*(?:套餐|combo)/i, name: isEn ? 'McDonald\'s Chicken Meal' : '麥當勞雞腿／雞塊套餐', cal: 820, p: 32, c: 78, f: 42 },
+          { re: /雞腿便當/i, name: isEn ? 'Roasted Chicken Leg Bento' : '香烤雞腿便當', cal: 780, p: 34, c: 92, f: 28 },
+          { re: /排骨便當/i, name: isEn ? 'Pork Chop Bento' : '排骨便當', cal: 820, p: 30, c: 95, f: 34 },
+          { re: /雞胸便當|健康便當|舒肥雞/i, name: isEn ? 'Chicken Breast Bento' : '舒肥嫩雞胸餐盒', cal: 540, p: 40, c: 62, f: 12 },
+          { re: /滷肉飯|魯肉飯/i, name: isEn ? 'Braised Pork Rice' : '滷肉飯', cal: 460, p: 14, c: 62, f: 18 },
+          { re: /牛肉麵/i, name: isEn ? 'Beef Noodle Soup' : '牛肉麵', cal: 650, p: 32, c: 80, f: 22 },
+          { re: /牛排|steak/i, name: isEn ? 'Pan-Seared Steak' : '香煎牛排', cal: 520, p: 45, c: 12, f: 28 },
+          { re: /雞胸|chicken\s*breast/i, name: isEn ? 'Chicken Breast' : '即食舒肥雞胸肉', cal: 165, p: 31, c: 2, f: 3 },
+          { re: /御飯糰|飯糰|onigiri/i, name: isEn ? 'Rice Ball (Onigiri)' : '超商御飯糰', cal: 210, p: 6, c: 36, f: 4 },
+          { re: /乳清|蛋白粉|whey|protein\s*shake/i, name: isEn ? 'Whey Protein Shake' : '乳清蛋白飲', cal: 130, p: 25, c: 4, f: 2 },
+          { re: /無糖豆漿|soy\s*milk/i, name: isEn ? 'Unsweetened Soy Milk' : '無糖高纖豆漿', cal: 150, p: 14, c: 8, f: 7 },
+          { re: /茶葉蛋|溫泉蛋|水煮蛋|egg/i, name: isEn ? 'Tea Egg / Boiled Egg' : '茶葉蛋', cal: 75, p: 7, c: 1, f: 5 },
+          { re: /可樂(?!.*無糖|.*zero)/i, name: isEn ? 'Regular Cola' : '可樂（含糖）', cal: 140, p: 0, c: 35, f: 0 }
+        ];
+        const hit = mealCatalog.find(item => item.re.test(t));
+        if (hit) {
+          foodName = hit.name;
+          calories = hit.cal;
+          protein = hit.p;
+          carbs = hit.c;
+          fat = hit.f;
+        } else if (hasSugarFreeDrink) {
+          foodName = isEn ? 'Zero-Calorie Drink' : '無糖可樂／零卡飲品';
+          calories = 0; protein = 0; carbs = 0; fat = 0;
+        } else {
+          const cleanName = t.replace(/^(?:我?剛?剛?(?:吃了|食咗|吃過|喝了|飲咗)|幫我?記錄)\s*/i, '').slice(0, 28).trim();
+          foodName = cleanName || (isEn ? 'Custom Meal' : '自訂餐點');
+          calories = 500; protein = 25; carbs = 55; fat = 18;
+        }
+      }
+    }
+
+    if (hasSugarFreeDrink && !/(?:無糖|zero|diet|黑咖啡)/i.test(foodName)) {
+      foodName = isEn ? `${foodName} + Coke Zero (0 kcal)` : `${foodName}＋無糖可樂`;
+    }
+
+    HoldOnMcpTools.log_nutrition_entry({ foodName, calories, protein, carbs, fat, mealType });
+    if (typeof switchTab === 'function') switchTab('nutrition');
+    if (typeof HoldOnNutritionEngine !== 'undefined') HoldOnNutritionEngine.renderNutritionPage();
+
+    if (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.handsFreeMode && typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+      setTimeout(() => {
+        if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) CoachChatBottomSheet.close();
+      }, 450);
+    }
+
+    const sum = HoldOnMcpTools.get_nutrition_summary();
+    const remCal = Math.round(sum.macros?.calories?.remaining || 0);
+    const remPro = Math.max(0, Math.round((sum.macros?.protein?.target || 140) - (sum.macros?.protein?.consumed || 0)));
+
+    const customHtml = `
+      <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(16,185,129,0.34);">
+        <div style="font-size:0.74rem;font-weight:800;color:#34d399;margin-bottom:4px;">${isEn ? 'Logged to Today\'s Diet ✓' : '已自動寫入今日飲食表 ✓'}</div>
+        <div style="font-size:0.86rem;font-weight:800;color:#f8fafc;margin-bottom:4px;">${this.escapeTraceHtml(foodName)}</div>
+        <div style="font-size:0.74rem;color:#cbd5e1;">${calories} kcal · ${isEn ? 'P' : '蛋白'} ${protein}g · ${isEn ? 'C' : '碳水'} ${carbs}g · ${isEn ? 'F' : '脂肪'} ${fat}g</div>
+        <div style="font-size:0.71rem;color:#94a3b8;margin-top:4px;">${isEn ? `Remaining today: ${remCal} kcal / ${remPro}g protein` : `今日剩餘額度：${remCal} kcal · 蛋白質尚缺 ${remPro}g`}</div>
+      </div>
+    `;
+
+    const defaultReply = isEn
+      ? `Got it! Logged "${foodName}" (${calories} kcal, ${protein}g protein) to Nutrition. You have ${remCal} kcal and ${remPro}g protein remaining today.`
+      : `已自動幫您記錄【${foodName}】（${calories} 大卡、蛋白質 ${protein} 克、碳水 ${carbs} 克、脂肪 ${fat} 克）並切換到飲食頁面！今日剩餘 ${remCal} 大卡、蛋白質尚缺 ${remPro} 克。`;
+    const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
+
+    return {
+      agent: 'NutritionAgent',
+      reply: llmReply || defaultReply,
+      mcpTitle: isEn ? 'Meal Auto-Logged ✓' : '語音自動記帳完成 ✓',
+      mcpAction: `${foodName} (${calories} kcal / ${protein}g P) ✓`,
+      customHtml,
+      thinkingSteps: [
+        { roleKey: 'router', agentLabel: isEn ? 'Intent' : '需求解析', text: isEn ? `Parsed eaten meal: "${foodName}"` : `識別已攝取餐點：【${foodName}】` },
+        { roleKey: 'nutrition', agentLabel: isEn ? 'Diet' : '飲食記錄', text: isEn ? `Logged ${calories} kcal (${protein}g protein) & opened Nutrition tab` : `已寫入 ${calories} kcal（蛋白 ${protein}g）並切至飲食頁` }
+      ]
+    };
+  },
+
+  executeCreateRoutineWorkflow(userInput = '', routing = {}) {
+    const t = String(userInput || '').trim();
+    const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    const u = (typeof currentActiveUser !== 'undefined' && currentActiveUser) ? currentActiveUser : {};
+
+    const presets = {
+      chest: { titleZh: 'AI 胸肌雕塑課表', titleEn: 'AI Chest Workout', ids: ['bp', 'inc_db', 'pec_deck', 'tricep_push'] },
+      back: { titleZh: 'AI 背部寬厚課表', titleEn: 'AI Back Workout', ids: ['lat_pulldown', 'barbell_row', 'seated_cable_row', 'db_curl'] },
+      legs: { titleZh: 'AI 下肢深蹲臀腿課表', titleEn: 'AI Lower Body Workout', ids: ['sq', 'leg_press', 'rdl', 'lying_leg_curl'] },
+      shoulders: { titleZh: 'AI 立體三角肌課表', titleEn: 'AI Shoulder Workout', ids: ['ohp', 'db_shoulder_press', 'lat_raise', 'face_pull'] },
+      arms: { titleZh: 'AI 二三頭手臂課表', titleEn: 'AI Arm Hypertrophy', ids: ['barbell_curl', 'hammer_curl', 'tricep_push', 'skull_crushers'] },
+      core: { titleZh: 'AI 核心腹肌課表', titleEn: 'AI Core Strength', ids: ['hanging_leg_raise', 'cable_crunch', 'plank'] },
+      full: { titleZh: 'AI 全身綜合強化課表', titleEn: 'AI Full-Body Routine', ids: ['bp', 'barbell_row', 'sq', 'ohp'] }
+    };
+
+    const mTokens = Array.isArray(ap.targetMuscles) ? ap.targetMuscles.join(' ').toLowerCase() : '';
+    let presetKey = 'full';
+    if (/胸|chest|push/i.test(t + ' ' + mTokens)) presetKey = 'chest';
+    else if (/背|back|pull/i.test(t + ' ' + mTokens)) presetKey = 'back';
+    else if (/腿|臀|蹲|leg|glute|lower/i.test(t + ' ' + mTokens)) presetKey = 'legs';
+    else if (/肩|shoulder|delt/i.test(t + ' ' + mTokens)) presetKey = 'shoulders';
+    else if (/臂|手|arm|bicep|tricep/i.test(t + ' ' + mTokens)) presetKey = 'arms';
+    else if (/腹|核心|core|abs/i.test(t + ' ' + mTokens)) presetKey = 'core';
+    const preset = presets[presetKey] || presets.full;
+
+    const validIds = (Array.isArray(ap.exerciseIds) ? ap.exerciseIds : [])
+      .filter(id => typeof findExerciseById === 'function' && findExerciseById(id));
+    const chosenIds = validIds.length >= 2 ? validIds.slice(0, 6) : preset.ids;
+
+    const genderScale = (u.gender === 'female') ? 0.65 : 1.0;
+    const expScale = (u.experience === 'beginner') ? 0.75 : ((u.experience === 'advanced') ? 1.2 : 1.0);
+    const scale = genderScale * expScale;
+    const round25 = (val) => Math.max(5, Math.round(val / 2.5) * 2.5);
+    const setsCnt = (ap.setsPerExercise && !Number.isNaN(Number(ap.setsPerExercise))) ? Math.max(2, Math.min(5, Math.round(Number(ap.setsPerExercise)))) : 3;
+    const repsCnt = (ap.reps && !Number.isNaN(Number(ap.reps))) ? Math.max(5, Math.min(20, Math.round(Number(ap.reps)))) : 10;
+    const restSec = (ap.restSeconds && !Number.isNaN(Number(ap.restSeconds))) ? Math.max(45, Math.min(180, Math.round(Number(ap.restSeconds)))) : 90;
+
+    const exList = chosenIds.map(id => {
+      const meta = (typeof findExerciseById === 'function') ? findExerciseById(id) : null;
+      if (!meta) return null;
+      let w = 40;
+      if (meta.equip === 'bodyweight') w = 0;
+      else if (meta.equip === 'dumbbell') w = round25(16 * scale);
+      else if (meta.equip === 'barbell') w = round25(50 * scale);
+      else if (meta.equip === 'cable') w = round25(35 * scale);
+      else w = round25(45 * scale);
+      return {
+        id: meta.id,
+        name: meta.name,
+        restTime: restSec,
+        defaultSets: Array.from({ length: setsCnt }, () => ({ tag: 'N', weight: w, reps: repsCnt }))
+      };
+    }).filter(Boolean);
+
+    const rawTitle = (typeof ap.routineName === 'string' && ap.routineName.trim())
+      ? ap.routineName.trim()
+      : (isEn ? preset.titleEn : preset.titleZh);
+
+    const newRoutine = {
+      id: 'r_ai_voice_' + Date.now(),
+      name: rawTitle,
+      restTime: restSec,
+      exercises: exList
+    };
+    if (typeof ensureRoutineHasWarmup === 'function') ensureRoutineHasWarmup(newRoutine);
+
+    if (typeof userRoutines !== 'undefined' && Array.isArray(userRoutines)) {
+      userRoutines = [newRoutine, ...userRoutines.filter(r => r.name !== newRoutine.name)];
+      if (typeof saveRoutinesToStorage === 'function') saveRoutinesToStorage();
+    }
+
+    const draft = this._registerRoutineDraft({
+      kind: 'custom',
+      routineId: newRoutine.id,
+      routineName: newRoutine.name,
+      displayName: newRoutine.name,
+      badge: isEn ? '✨ AI Routine Added' : '✨ AI 已為您建立新課表',
+      subtitle: isEn ? `${exList.length} exercises · Rest ${restSec}s` : `${exList.length} 個動作 · 組休 ${restSec}s`,
+      accent: '#38bdf8',
+      restSeconds: restSec,
+      previewExercises: newRoutine.exercises
+    });
+
+    if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
+    if (typeof switchTab === 'function') switchTab('workout');
+
+    this.setPendingAction({
+      type: 'START_RECOMMENDED_ROUTINE',
+      title: newRoutine.name,
+      routineId: newRoutine.id,
+      routineName: newRoutine.name,
+      payload: { draftId: draft.id, routineId: newRoutine.id, routineName: newRoutine.name }
+    });
+
+    const exPreview = this._renderRoutinePreviewRows(newRoutine.exercises, { isEn, accent: '#38bdf8', restSeconds: restSec });
+    const customHtml = `
+      <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(56,189,248,0.34);">
+        <div style="font-size:0.84rem;font-weight:800;color:#f8fafc;margin-bottom:6px;">${this.escapeTraceHtml(newRoutine.name)}</div>
+        ${exPreview}
+        <div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:10px;">
+          <button type="button" onclick="HoldOnAiCoach.applyRoutineDraft('${this.escapeTraceHtml(draft.id)}', 'start')" style="padding:8px 10px;border-radius:10px;border:none;background:linear-gradient(135deg,#2563eb,#0ea5e9);color:#fff;font-size:0.78rem;font-weight:800;cursor:pointer;">
+            ${isEn ? '⚡ Add & Start Now' : '⚡ 加入課表並立即開始'}
+          </button>
+          <button type="button" onclick="HoldOnAiCoach.applyRoutineDraft('${this.escapeTraceHtml(draft.id)}', 'later')" style="padding:8px 10px;border-radius:10px;border:1px solid rgba(56,189,248,0.42);background:rgba(56,189,248,0.12);color:#bae6fd;font-size:0.75rem;font-weight:700;cursor:pointer;white-space:nowrap;">
+            ${isEn ? '🕒 Save for Later' : '🕒 加入課表，稍後訓練'}
+          </button>
+        </div>
+      </div>
+    `;
+
+    const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
+    const reply = llmReply || (isEn
+      ? `Created "${newRoutine.name}" (${exList.length} exercises) and added it to your Training tab! Want to start it now or train later?`
+      : `已為您建立【${newRoutine.name}】（共 ${exList.length} 個動作），並切換到訓練頁面放入課表了！要現在立即開始，還是稍後再訓練？`);
+
+    return {
+      agent: 'TrainingAgent',
+      reply,
+      mcpTitle: isEn ? 'Custom Routine Created ✓' : '新課表已加入 ✓',
+      mcpAction: `${newRoutine.name} (${exList.length} ex) ✓`,
+      customHtml,
+      thinkingSteps: [
+        { roleKey: 'router', agentLabel: isEn ? 'Intent' : '需求解析', text: isEn ? 'Detected custom routine creation request' : '識別新增客製課表指令' },
+        { roleKey: 'training', agentLabel: isEn ? 'Training' : '課表建立', text: isEn ? `Added "${newRoutine.name}" & opened Training tab` : `已建立【${newRoutine.name}】並切換至訓練頁` }
+      ]
+    };
+  },
+
+  executeLogRecoveryWorkflow(userInput = '', routing = {}) {
+    const t = String(userInput || '');
+    const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    const sm = t.match(/(\d+(?:\.\d+)?)\s*(?:小時|個鐘|hrs?|hours?|h\b)/i);
+    const sleepHrs = (ap.sleepHours !== undefined && ap.sleepHours !== null && !Number.isNaN(Number(ap.sleepHours)))
+      ? Math.max(1, Math.min(12, Number(ap.sleepHours)))
+      : (sm ? Math.max(1, Math.min(12, parseFloat(sm[1]))) : 8.0);
+    const quality = (ap.quality !== undefined && ap.quality !== null && !Number.isNaN(Number(ap.quality)))
+      ? Math.max(1, Math.min(5, Math.round(Number(ap.quality))))
+      : (sleepHrs >= 7.5 ? 5 : (sleepHrs >= 6.5 ? 4 : 2));
+
+    const uid = getCurrentUserId();
+    const todayStr = (typeof getLocalDateStr === 'function') ? getLocalDateStr() : '';
+    const readiness = (typeof HoldOnRecoveryEngine !== 'undefined') ? HoldOnRecoveryEngine.calculateReadiness(sleepHrs, quality) : 90;
+    try {
+      localStorage.setItem(`holdon_${uid}_recovery_${todayStr}`, JSON.stringify({
+        date: todayStr,
+        sleepHours: sleepHrs,
+        quality,
+        readinessScore: readiness
+      }));
+      if (typeof HoldOnRecoveryEngine !== 'undefined') {
+        HoldOnRecoveryEngine.currentSleepHours = sleepHrs;
+        HoldOnRecoveryEngine.currentSleepQuality = quality;
+        HoldOnRecoveryEngine.renderRecoveryPage();
+      }
+      if (typeof HoldOnMemoryEngine !== 'undefined') {
+        HoldOnMemoryEngine.recordDomainEvent(todayStr, 'recovery', `昨晚睡了 ${sleepHrs} 小時，準備度 ${readiness} 分`, { sleepHours: sleepHrs, quality, readinessScore: readiness });
+      }
+    } catch (e) {}
+
+    if (typeof switchTab === 'function') switchTab('recovery');
+    if (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.handsFreeMode && typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+      setTimeout(() => {
+        if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) CoachChatBottomSheet.close();
+      }, 450);
+    }
+
+    const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
+    const reply = llmReply || (isEn
+      ? `Logged ${sleepHrs} hours of sleep on your Recovery page — today's Readiness is ${readiness}/100!`
+      : `已完成昨晚 ${sleepHrs} 小時睡眠打卡並切換至休息恢復頁面，今日身體準備度為 ${readiness} 分！`);
+
+    return {
+      agent: 'RecoveryAgent',
+      reply,
+      mcpTitle: isEn ? 'Sleep Check-in Saved ✓' : '睡眠恢復打卡完成 ✓',
+      mcpAction: isEn ? `Logged ${sleepHrs}h · Readiness ${readiness}/100` : `已記錄 ${sleepHrs}h 睡眠 · 準備度 ${readiness} 分 ✓`,
+      thinkingSteps: [
+        { roleKey: 'router', agentLabel: isEn ? 'Intent' : '需求解析', text: isEn ? `Parsed sleep check-in (${sleepHrs}h)` : `識別睡眠打卡（${sleepHrs} 小時）` },
+        { roleKey: 'recovery', agentLabel: isEn ? 'Recovery' : '恢復寫入', text: isEn ? `Updated Readiness to ${readiness}/100 & opened Recovery tab` : `更新準備度為 ${readiness} 分並切至恢復頁` }
+      ]
+    };
+  },
+
   applyServerStructuredCoachActions(ollamaRes = {}, streamMeta = {}, routing = null) {
     try {
       const uid = getCurrentUserId();
@@ -28662,6 +29223,9 @@ const FloatingAIOrb = {
       if (this.state === 'SPEAKING' || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.isSpeaking)) {
         safeVibrate(15);
         HoldOnVoiceEngine.stopSpeaking();
+        if (HoldOnVoiceEngine.handsFreeMode) {
+          HoldOnVoiceEngine._resumeLiveCallIfNeeded(120);
+        }
       } else {
         CoachChatBottomSheet.open();
       }
@@ -30090,6 +30654,8 @@ const HoldOnI18n = {
     '✨ 建立自訂動作': '✨ Create Custom Exercise',
     '更換配件 / 把手': 'Change Attachment',
     '🎯 運動科學推薦課表套組': '🎯 Science-Backed Program Splits',
+    '保持通話': 'Live Call',
+    '掛斷': 'End',
     '性別 × 目標 × 訓練經歷 • 各配對 1 套最推薦完整課表': 'Gender × Goal × Experience • 1 tailored split per combo',
     '性別偏好': 'Gender Focus',
     '👨 男生首選': "👨 Men's Picks",

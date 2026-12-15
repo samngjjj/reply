@@ -32,6 +32,8 @@ export const VALID_SEMANTIC_INTENTS = new Set([
   'CREATE_WORKOUT',
   'MODIFY_ACTIVE_WORKOUT',
   'LOG_MEAL',
+  'NAVIGATE_PAGE',
+  'LOG_RECOVERY',
   'SKIP_OR_REST',
   'GENERAL_CHAT',
 ]);
@@ -349,6 +351,12 @@ export function intentToAgentRouting(semantic) {
   } else if (intent === 'CREATE_WORKOUT' || intent === 'MODIFY_ACTIVE_WORKOUT') {
     route = 'SUPERVISOR_AGENT';
     involvedAgents = ['recovery', 'training'];
+  } else if (intent === 'NAVIGATE_PAGE') {
+    route = 'SUPERVISOR_AGENT';
+    involvedAgents = [];
+  } else if (intent === 'LOG_RECOVERY') {
+    route = 'RECOVERY_AGENT';
+    involvedAgents = ['recovery'];
   } else if (intent === 'SKIP_OR_REST') {
     route = 'RECOVERY_AGENT';
     involvedAgents = ['recovery'];

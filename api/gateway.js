@@ -112,7 +112,7 @@ function normalizeWorkoutAction(raw, userMessage = '') {
 }
 
 const DECLINE_PENDING_RE = /(?:唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel)/i;
-const CONFIRM_PENDING_RE = /^(?:(?:yes|yeah|yep|yup|ok|okay|sure|go|start|係|好|好呀|好啊|可以|得|得呀|開始|開波|即刻|馬上|現在|依家|來吧|嚟啦|沒問題|無問題|當然|確認|套用|記落去|記低|存檔|睇下|睇吓|去睇|帶我去|加入|方案\s*[ABab12]|第一|第二|gogo|let'?s\s*go)[\s,，!！?？。.]*){1,5}$|開始訓練|依家開始|現在開始|即刻開始|馬上開始|開波|確認套用|確認存檔|記方案|記落去|記低|照咁樣|就這樣|就咁|加入清單|帶我去|去睇|go\s+ahead|let'?s\s*go/i;
+const CONFIRM_PENDING_RE = /^(?:(?:yes|yeah|yep|yup|ok|okay|sure|go|start|係|好|好呀|好啊|可以|得|得呀|開始|開波|即刻|馬上|現在|立即|依家|來吧|嚟啦|沒問題|無問題|當然|確認|套用|記落去|記低|存檔|睇下|睇吓|去睇|帶我去|加入|方案\s*[ABab12]|第一|第二|gogo|let'?s\s*go)[\s,，!！?？。.]*){1,5}$|開始訓練|依家開始|現在開始|立即開始|即刻開始|馬上開始|開始吧|開波|確認套用|確認存檔|記方案|記落去|記低|照咁樣|就這樣|就咁|加入清單|帶我去|去睇|go\s+ahead|let'?s\s*go/i;
 
 function classifyDeterministicIntent(msg, context = {}) {
   const t = String(msg || '').trim();
@@ -161,11 +161,48 @@ function classifyDeterministicIntent(msg, context = {}) {
   ) {
     return { intent: 'NUTRITION_RECOMMEND_MEAL', confidence: 0.92 };
   }
-  if (
-    /(?:護腕|助力帶|拉力帶|護膝|腰帶|護具|裝備|wrist\s*wrap|lifting\s*strap|knee\s*sleeve|belt|商店|會員方案)/i.test(t)
-    || (/(?:握力.*(?:唔夠|不夠|甩手)|手腕.*(?:幼|細|折腕))/.test(t) && /(?:推介|推薦|建議|點算|怎麼辦|買)/.test(t))
-  ) {
+  if (/(?:護腕|助力帶|拉力帶|護膝|腰帶|護具|裝備|wrist\s*wrap|lifting\s*strap|knee\s*sleeve|belt|商店|會員方案)/i.test(t) && !/(?:切換|跳轉|轉去|去|打開|開啟|睇下|看下|go\s+to|open|switch\s+to).*(?:商店|store)/i.test(t)) {
     return { intent: 'STORE_GEAR_RECOMMEND', confidence: 0.92 };
+  }
+  if (/(?:握力.*(?:唔夠|不夠|甩手)|手腕.*(?:幼|細|折腕))/.test(t) && /(?:推介|推薦|建議|點算|怎麼辦|買)/.test(t)) {
+    return { intent: 'STORE_GEAR_RECOMMEND', confidence: 0.92 };
+  }
+  if (/(?:掛斷|結束通話|關閉通話|停止通話|斷開通話|end\s*call|hang\s*up)/i.test(t)) {
+    return { intent: 'NAVIGATE_PAGE', confidence: 0.96, actionParams: { targetPage: null, uiAction: 'END_CALL' } };
+  }
+  if (/(?:切換|轉成?|換成?|改為?|改成?|切成?|switch\s+to|use)\s*(?:成|為|到)?\s*(?:英文|英語|english)/i.test(t)) {
+    return { intent: 'NAVIGATE_PAGE', confidence: 0.95, actionParams: { targetPage: null, uiAction: 'SET_LANG_EN' } };
+  }
+  if (/(?:切換|轉成?|換成?|改為?|改成?|切成?|switch\s+to|use)\s*(?:成|為|到)?\s*(?:中文|繁體中文|國語|普通話|chinese)/i.test(t)) {
+    return { intent: 'NAVIGATE_PAGE', confidence: 0.95, actionParams: { targetPage: null, uiAction: 'SET_LANG_ZH' } };
+  }
+  if (/(?:打開|開啟|顯示|展開)\s*(?:聊天|對話|教練視窗|對話框)/.test(t)) {
+    return { intent: 'NAVIGATE_PAGE', confidence: 0.94, actionParams: { targetPage: null, uiAction: 'OPEN_CHAT' } };
+  }
+  if (/(?:關閉|收起|縮小|關掉)\s*(?:聊天|對話|教練視窗|對話框)/.test(t)) {
+    return { intent: 'NAVIGATE_PAGE', confidence: 0.94, actionParams: { targetPage: null, uiAction: 'CLOSE_CHAT' } };
+  }
+  if (
+    /(?:切換|跳轉|轉去|帶我去|回|去|打開|開啟|睇下|看下|go\s+to|open|switch\s+to)/i.test(t)
+    && /(?:訓練|課表|主頁|首頁|飲食|營養|記帳|休息|恢復|睡眠|準備度|記錄|紀錄|日曆|歷史|商店|裝備|設定|個人檔案|workout|training|diet|nutrition|recovery|records|calendar|store|settings)/i.test(t)
+    && !/(?:吃什麼|食咩|食乜|買什麼|買咩|護腕|助力帶|腰帶|推薦課表|揀套|幫我加)/.test(t)
+  ) {
+    let targetPage = 'workout';
+    if (/(?:飲食|營養|記帳|diet|nutrition)/i.test(t)) targetPage = 'nutrition';
+    else if (/(?:休息|恢復|睡眠|準備度|recovery)/i.test(t)) targetPage = 'recovery';
+    else if (/(?:記錄|紀錄|日曆|歷史|records|calendar)/i.test(t)) targetPage = 'records';
+    else if (/(?:商店|裝備|store)/i.test(t)) targetPage = 'store';
+    else if (/(?:設定|個人檔案|settings)/i.test(t)) targetPage = 'settings';
+    return { intent: 'NAVIGATE_PAGE', confidence: 0.94, actionParams: { targetPage, uiAction: 'NONE' } };
+  }
+  if (
+    /(?:睡|瞓|sleep).{0,10}\d+(?:\.\d)?\s*(?:小時|個鐘|hr|h)/i.test(t)
+    && /(?:打卡|記錄|精神很好|睡很好|熟睡|充沛|狀態很好|logged|feel\s+great)/i.test(t)
+    && !/(?:減量|輕量|點操|怎麼練|想動|要練)/.test(t)
+  ) {
+    const sm = t.match(/(\d+(?:\.\d)?)\s*(?:小時|個鐘|hr|h)/i);
+    const hrs = sm ? parseFloat(sm[1]) : 8;
+    return { intent: 'LOG_RECOVERY', confidence: 0.94, actionParams: { sleepHours: hrs, quality: hrs >= 7 ? 4 : 2 } };
   }
   if (/(?:好攰|好累|唔練|不練|唔去|不去|休息一天|今日算了|skip|rest today)/i.test(t) && !/(?:\?|？|點解|為什麼)/.test(t)) {
     return { intent: 'SKIP_OR_REST', confidence: 0.96 };
@@ -176,11 +213,14 @@ function classifyDeterministicIntent(msg, context = {}) {
   if (/(?:推介|推薦|建議|揀|選|排|編|安排|設計|適合|合適|唔知練咩|不知道練什麼|不知道該練什麼|recommend|suggest|best\s+(?:workout|routine|plan)|workout\s+plan|training\s+plan)/i.test(t) && /(?:課表|計畫|計劃|訓練|routine|program|plan|操|練)/i.test(t)) {
     return { intent: 'RECOMMEND_ROUTINE', confidence: 0.92 };
   }
-  if (/(?:練胸|胸推|推胸|推日|練背|拉日|練腿|深蹲|課表|workout)/i.test(t)) {
-    return { intent: 'CREATE_WORKOUT', confidence: 0.92 };
+  if (
+    /(?:我?剛?剛?(?:吃了|食咗|吃過|飲咗|喝了|吃了個)|幫我?記錄.*(?:餐|吃|喝|便當|套餐|牛排|飯|麵|蛋|雞|漢堡|麥當勞|可樂|豆漿|乳清)|log\s+(?:my\s+)?(?:meal|breakfast|lunch|dinner|snack|food)|i\s+(?:ate|had)\b)/i.test(t)
+    || /(?:大卡|卡路里|kcal|蛋白質|早餐|午餐|晚餐|麥香魚|大麥克|麥當勞|套餐)/i.test(t)
+  ) {
+    return { intent: 'LOG_MEAL', confidence: 0.92 };
   }
-  if (/(?:大卡|卡路里|kcal|蛋白質|早餐|午餐|晚餐|食咗|吃了)/i.test(t)) {
-    return { intent: 'LOG_MEAL', confidence: 0.9 };
+  if (/(?:幫我?(?:加|新增|建|建立|做|開)(?:一個?|一套)?.*課表|(?:add|create|make|build)\s+(?:a\s+)?(?:new\s+)?(?:workout|routine)|練胸|胸推|推胸|推日|練背|拉日|練腿|深蹲|課表|workout)/i.test(t)) {
+    return { intent: 'CREATE_WORKOUT', confidence: 0.92 };
   }
   return null;
 }
@@ -474,7 +514,7 @@ async function handleCoachRoute(req, res) {
   const det = classifyDeterministicIntent(msg, ctx);
 
   // Narrow fast-path ONLY when offline OR for trivial single-token confirm/decline (<= 6 chars) on an active PendingAction
-  const SHORT_CONFIRM_RE = /^(?:yes|yeah|ok|okay|sure|go|係|好|好呀|好啊|可以|得|確認|開波|套用|開始|睇下)[!！?？。.\s]*$/i;
+  const SHORT_CONFIRM_RE = /^(?:yes|yeah|ok|okay|sure|go|係|好|好呀|好啊|可以|得|確認|開波|套用|開始|立即開始|現在開始|馬上開始|睇下)[!！?？。.\s]*$/i;
   const SHORT_DECLINE_RE = /^(?:no|nope|later|cancel|唔好|唔使|不用|不要|等陣|算了)[!！?？。.\s]*$/i;
   const isTrivialPendingReply = hasPending && msg.length <= 6 && (SHORT_CONFIRM_RE.test(msg) || SHORT_DECLINE_RE.test(msg));
 
@@ -580,11 +620,13 @@ async function handleCoachRoute(req, res) {
       '7. UPDATE_PROFILE_GOAL: states new weight/height/age OR wants to shift goal (e.g. 精實啲/收身=fatloss, 變大隻=muscle, 維持=fitness) or experience. actionParams: {"weightKg":number_or_null,"heightCm":number_or_null,"age":number_or_null,"goal":"fatloss|muscle|fitness|null","experience":"beginner|intermediate|advanced|null"}',
       '8. CUSTOMIZE_ROUTINE: wants today/specific routine adapted for short time or avoiding equipment/movements (唔好用槓鈴/barbell, 冇深蹲架, etc). avoidEquipment must use exact codes from ["barbell","dumbbell","cable","machine","bodyweight"]. actionParams: {"targetDay":number_or_null,"targetMuscle":"chest|back|legs|upper|lower|null","timeMinutes":number_or_null,"maxExercises":number_or_null,"maxWorkingSets":number_or_null,"restSeconds":number_or_null,"avoidEquipment":[],"avoidExercises":[],"customLabel":"..."}',
       '9. STORE_GEAR_RECOMMEND: asks for gear/wraps/straps/sleeves/belt OR grip slipping / wrist bending / joint support tools. Pick exact gearId from StoreGear! actionParams: {"gearId":"gear_wrist_wraps|gear_lifting_straps|gear_knee_sleeves|gear_lifting_belt","formTip":"..."}',
-      '10. CREATE_WORKOUT: wants a single specific exercise/body-part workout prescription right now.',
+      '10. CREATE_WORKOUT: user wants to add/create a new custom workout routine (e.g. 幫我加課表 / 幫我加一個練胸的課表 / add a back routine). Pick 3-5 exact IDs from valid catalog (chest: bp,inc_bp,db_press,inc_db,chest_machine,dips,pec_deck,cable_cross_high,push_up; back: dl,barbell_row,db_row_single,pullup,lat_pulldown,seated_cable_row,straight_arm_pd; legs: sq,leg_press,rdl,bulgarian_split_sq,walking_lunge,leg_ext,lying_leg_curl,hip_thrust,calf_standing; shoulders: ohp,db_shoulder_press,lat_raise,face_pull,rear_delt_fly; arms: barbell_curl,db_curl,hammer_curl,tricep_push,skull_crushers; core: plank,cable_crunch,hanging_leg_raise). actionParams: {"routineName":"...","targetMuscles":["chest"],"exerciseIds":["bp","inc_db","pec_deck","tricep_push"],"setsPerExercise":3,"reps":10,"restSeconds":90}',
       '11. MODIFY_ACTIVE_WORKOUT: mid-workout set completion, weight/rep adjust, swap exercise, or acute joint pain.',
-      '12. LOG_MEAL: directly logging an already eaten food item.',
+      '12. LOG_MEAL: user states they ate or drank any food/meal/combo (e.g. 我吃了麥當勞的麥香魚套餐飲無糖可樂 / 剛吃雞腿便當 / had a Big Mac with Coke Zero). Estimate realistic macros (sugar-free drinks like 無糖可樂/Zero/無糖茶/黑咖啡 = 0 kcal, include them in foodName). actionParams: {"foodName":"...","calories":710,"protein":19,"carbs":80,"fat":34,"mealType":"breakfast|lunch|dinner|snack"}',
       '13. SKIP_OR_REST: explicitly refusing/skipping today completely to rest.',
       '14. GENERAL_CHAT: pure greeting/chat OR declining an active PendingAction.',
+      '15. NAVIGATE_PAGE: user wants to switch app tabs/pages, open/close chat, switch UI language, start an empty workout, open recommended splits, or hang up/end voice call (e.g. 切換到飲食頁面 / 去休息頁 / 打開商店 / 切換英文 / 掛斷 / 結束通話). actionParams: {"targetPage":"workout|nutrition|recovery|records|store|settings|null","uiAction":"OPEN_CHAT|CLOSE_CHAT|SET_LANG_EN|SET_LANG_ZH|START_EMPTY_WORKOUT|OPEN_RECOMMENDED_MODAL|END_CALL|NONE"}',
+      '16. LOG_RECOVERY: user logs normal/good sleep or recovery check-in WITHOUT requesting a deload workout (e.g. 昨晚睡了8小時精神很好幫我打卡). actionParams: {"sleepHours":8,"quality":4}',
       '',
       coachReplyRuleLine,
       compactCtxLines,
