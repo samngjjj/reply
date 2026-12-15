@@ -1,6 +1,7 @@
 import {
   buildCoachSystemPrompt,
   formatGeminiHistory,
+  normalizeLang,
   openCloudStreamWithFallback,
   readJsonBody,
   resolvePersona,

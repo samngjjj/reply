@@ -2971,12 +2971,12 @@ MCP_SERVER = mcp_protocol.HoldOnMCPServer({
 
 
 def maybe_auto_cantonese(user_message: str, output_lang: str) -> str:
-    """Understand Cantonese seamlessly, while keeping reply language standard Traditional Mandarin ('zh') unless purely English ('en')."""
+    """Understand Cantonese seamlessly, while keeping reply language standard Traditional Mandarin ('zh') unless English ('en') is selected."""
     lang = normalize_output_lang(output_lang)
     if lang == 'en':
-        msg = str(user_message or '')
-        if len(re.findall(r'[\u4e00-\u9fff]', msg)) >= 2 and not re.search(r'\benglish\b|英文|英語|翻譯', msg, re.I):
-            return 'zh'
+        return 'en'
+    msg = str(user_message or '')
+    if re.match(r"^[a-zA-Z0-9\s.,!?'\"()\-/+:%$]+$", msg) and re.search(r'[a-zA-Z]{2,}', msg):
         return 'en'
     return 'zh'
 
@@ -3232,9 +3232,9 @@ def _fallback_semantic_intent(msg: str, pending_action: dict = None, workout: di
         return intent_to_agent_routing({'intent': 'RECOVERY_DELOAD_PLAN', 'confidence': 0.93})
 
     if (
-        re.search(r'(?:食咩好|吃什麼好|吃甚麼好|買咩好|買什麼好|補蛋白|what\s+(?:should\s+i|to)\s+eat)', t, re.I)
+        re.search(r'(?:食咩好|吃什麼好|吃甚麼好|買咩好|買什麼好|補蛋白|what\s+(?:should\s+i|to)\s+(?:eat|buy|get)|what\s+.*(?:food|meal|protein|7-?eleven|7-?11).*(?:eat|buy|get))', t, re.I)
         or (re.search(r'(?:差幾多|差多少|仲差|還差|剩多少|剩幾多)', t) and re.search(r'(?:蛋白質|卡路里|熱量|大卡|kcal|protein)', t, re.I))
-        or (re.search(r'(?:推薦|建議|推介)', t) and re.search(r'(?:餐|食物|食|吃|便利店|7-11|全家|補蛋白)', t, re.I))
+        or (re.search(r'(?:推薦|建議|推介|recommend|suggest|best)', t, re.I) and re.search(r'(?:餐|食物|食|吃|便利店|7-?11|7-?eleven|全家|補蛋白|meal|food|protein|snack)', t, re.I))
     ):
         return intent_to_agent_routing({'intent': 'NUTRITION_RECOMMEND_MEAL', 'confidence': 0.92})
 
@@ -3298,10 +3298,24 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
     nut_ctx = ctx.get('nutrition') if isinstance(ctx.get('nutrition'), dict) else {}
     store_gear = ctx.get('storeGear') if isinstance(ctx.get('storeGear'), list) else []
     lang_hint = str(ctx.get('outputLang') or 'auto')
+    is_en_output = (normalize_output_lang(lang_hint) == 'en') or bool(
+        re.match(r"^[a-zA-Z0-9\s.,!?'\"()\-/+:%$]+$", msg) and re.search(r'[a-zA-Z]{2,}', msg)
+    )
 
     filtered_raw = [m for m in (history if isinstance(history, list) else []) if not _is_welcome_message(m)]
     clean_hist = sanitize_chat_history(filtered_raw)[-6:]
     hist_txt = "\n".join([f"{m['role']}: {m['content']}" for m in clean_hist]) or "none"
+
+    if is_en_output:
+        critical_output_line = (
+            "CRITICAL OUTPUT STYLE: English mode is ACTIVE. You MUST write coachReply and ALL text fields inside actionParams "
+            "(foodName, label as \"Option A\"/\"Option B\", customLabel, formTip, reason, venue) strictly in natural, concise American English "
+            "with ZERO Chinese characters (even if user wrote mixed/Chinese text or VerifiedStoreMenuRAG is in Chinese — translate store item names naturally into English), no markdown, no technical jargon."
+        )
+    else:
+        critical_output_line = (
+            "CRITICAL OUTPUT STYLE: Always understand Cantonese/Mandarin/English input effortlessly, BUT ALWAYS write coachReply and Chinese text inside actionParams in STANDARD WRITTEN TRADITIONAL CHINESE / Mandarin (繁體中文國語書面語) unless user writes purely in English! Strictly FORBID Cantonese colloquial words such as 嘅/唔/咗/啲/係/冇/睇/點算/開波/搞掂/仲差/尋晚/依家/我地/好呀/咩/喇/呢款/嗰個, zero Simplified Chinese, no markdown, no technical jargon."
+        )
 
     sys_prompt = (
         "You are the semantic Intent Router & Action Planner for Reply AI fitness coach. Understand ANY natural Cantonese/Mandarin/English phrasing without relying on keywords, and output ONE JSON object ONLY:\n"
@@ -3321,7 +3335,7 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
         "- LOG_MEAL: log an already eaten food item directly.\n"
         "- SKIP_OR_REST: explicitly refuse/skip today completely.\n"
         "- GENERAL_CHAT: pure greeting, chat, or declining PendingAction.\n"
-        "CRITICAL OUTPUT STYLE: Always understand Cantonese/Mandarin/English input effortlessly, BUT ALWAYS write coachReply and Chinese text inside actionParams in STANDARD WRITTEN TRADITIONAL CHINESE / Mandarin (繁體中文國語書面語) unless user writes purely in English! Strictly FORBID Cantonese colloquial words such as 嘅/唔/咗/啲/係/冇/睇/點算/開波/搞掂/仲差/尋晚/依家/我地/好呀/咩/喇/呢款/嗰個, zero Simplified Chinese, no markdown, no technical jargon."
+        f"{critical_output_line}"
     )
     recent_user_turns = [m['content'] for m in clean_hist if m.get('role') == 'user'][-3:]
     rag_parts = [msg]

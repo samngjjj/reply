@@ -2267,6 +2267,36 @@
       border-color: #cbd5e1;
       color: #0f172a;
     }
+    .header-lang-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 34px;
+      min-width: 44px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.055);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #e2e8f0;
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+    }
+    .header-lang-pill:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(56, 189, 248, 0.55);
+      color: #fff;
+    }
+    .header-lang-pill:active {
+      transform: scale(0.96);
+    }
+    body[data-theme="light"] .header-lang-pill {
+      background: #f1f5f9;
+      border-color: #cbd5e1;
+      color: #0f172a;
+    }
     #auth-account-modal.is-required-gate {
       background: radial-gradient(circle at 50% 0%, rgba(37, 99, 235, 0.22) 0%, rgba(6, 9, 15, 0.98) 62%) !important;
       backdrop-filter: blur(18px);
@@ -3896,6 +3926,36 @@
       color: #93c5fd;
     }
     body[data-theme="light"] .header-account-pill {
+      background: #f1f5f9;
+      border-color: #cbd5e1;
+      color: #0f172a;
+    }
+    .header-lang-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 34px;
+      min-width: 44px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.055);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #e2e8f0;
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+    }
+    .header-lang-pill:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(56, 189, 248, 0.55);
+      color: #fff;
+    }
+    .header-lang-pill:active {
+      transform: scale(0.96);
+    }
+    body[data-theme="light"] .header-lang-pill {
       background: #f1f5f9;
       border-color: #cbd5e1;
       color: #0f172a;
@@ -7678,6 +7738,36 @@
       border-color: #cbd5e1;
       color: #0f172a;
     }
+    .header-lang-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 34px;
+      min-width: 44px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.055);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #e2e8f0;
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+    }
+    .header-lang-pill:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(56, 189, 248, 0.55);
+      color: #fff;
+    }
+    .header-lang-pill:active {
+      transform: scale(0.96);
+    }
+    body[data-theme="light"] .header-lang-pill {
+      background: #f1f5f9;
+      border-color: #cbd5e1;
+      color: #0f172a;
+    }
     #auth-account-modal.is-required-gate {
       background: radial-gradient(circle at 50% 0%, rgba(37, 99, 235, 0.22) 0%, rgba(6, 9, 15, 0.98) 62%) !important;
       backdrop-filter: blur(18px);
@@ -7785,6 +7875,7 @@
         <span class="header-account-avatar" id="header-user-avatar">R</span>
         <span id="header-user-name" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">登入 / 註冊</span>
       </button>
+      <button type="button" class="header-lang-pill" id="header-lang-toggle" onclick="HoldOnI18n.toggle()" title="切換語言 / Switch Language" aria-label="Switch Language">EN</button>
       <button class="header-settings-btn" onclick="openSettingsPage()" id="header-settings-btn" title="設定" aria-label="設定">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
@@ -7863,12 +7954,12 @@
 
     <!-- Quick Hands-Free Workout Chips -->
     <div class="ai-handsfree-quick-strip" id="ai-handsfree-quick-strip">
-      <button type="button" class="ai-hf-chip" onclick="HoldOnAiCoach.processUserMessage('這組做完了')">✓ 這組做完</button>
-      <button type="button" class="ai-hf-chip" onclick="HoldOnAiCoach.processUserMessage('太重了，下一組減 5 公斤')">−5 kg</button>
-      <button type="button" class="ai-hf-chip" onclick="HoldOnAiCoach.processUserMessage('下一組加 2.5 公斤')">+2.5 kg</button>
-      <button type="button" class="ai-hf-chip" onclick="HoldOnAiCoach.processUserMessage('把這個動作換成更穩定的替代動作')">⇄ 換動作</button>
-      <button type="button" class="ai-hf-chip" onclick="HoldOnAiCoach.processUserMessage('再加一組')">＋ 加一組</button>
-      <button type="button" class="ai-hf-chip" onclick="HoldOnAiCoach.processUserMessage('跳過休息時間')">跳過休息 ›</button>
+      <button type="button" class="ai-hf-chip" onclick="sendLocalizedHandsFreePrompt('這組做完了', 'Completed this set')">✓ 這組做完</button>
+      <button type="button" class="ai-hf-chip" onclick="sendLocalizedHandsFreePrompt('太重了，下一組減 5 公斤', 'Too heavy, drop 5 kg for the next set')">−5 kg</button>
+      <button type="button" class="ai-hf-chip" onclick="sendLocalizedHandsFreePrompt('下一組加 2.5 公斤', 'Add 2.5 kg for the next set')">+2.5 kg</button>
+      <button type="button" class="ai-hf-chip" onclick="sendLocalizedHandsFreePrompt('把這個動作換成更穩定的替代動作', 'Swap this exercise for a more stable alternative')">⇄ 換動作</button>
+      <button type="button" class="ai-hf-chip" onclick="sendLocalizedHandsFreePrompt('再加一組', 'Add one more set')">＋ 加一組</button>
+      <button type="button" class="ai-hf-chip" onclick="sendLocalizedHandsFreePrompt('跳過休息時間', 'Skip rest timer')">跳過休息 ›</button>
     </div>
 
     <!-- Active Exercises List -->
@@ -9507,13 +9598,13 @@
 
       <!-- Quick Action Chips -->
       <div class="ai-chips-bar">
-        <button type="button" class="ai-chip" style="border-color:rgba(168,85,247,0.45); color:#d8b4fe;" onclick="sendGymPrompt('昨晚只睡 4 小時，中午又沒時間吃飯只喝了杯咖啡，等一下練腿還要照原本課表衝大重量深蹲嗎？')">⚡ 睡4h沒吃能深蹲嗎？</button>
-        <button type="button" class="ai-chip" onclick="sendGymPrompt('太重了，下一組幫我減輕 5 公斤')">🥵 太重了下組 -5kg</button>
-        <button type="button" class="ai-chip" onclick="sendGymPrompt('剛剛這組感覺很輕鬆，下一組幫我加重！')">🔥 太輕鬆了加重</button>
-        <button type="button" class="ai-chip" onclick="sendGymPrompt('肩膀關節推的時候有點刺痛！')">🚨 關節/肩膀刺痛！</button>
-        <button type="button" class="ai-chip" onclick="sendGymPrompt('幫我記錄午餐：香煎菲力牛排 520大卡，蛋白質 45g')">🥗 記錄牛排 520 kcal</button>
-        <button type="button" class="ai-chip" onclick="sendGymPrompt('昨晚睡眠 8 小時，精神很好，幫我打卡')">🛌 睡滿 8h 打卡</button>
-        <button type="button" class="ai-chip" onclick="sendGymPrompt('組間休息幫我加長到3分鐘')">⏱️ 休息加到3分鐘</button>
+        <button type="button" class="ai-chip" style="border-color:rgba(168,85,247,0.45); color:#d8b4fe;" onclick="sendLocalizedGymPrompt('昨晚只睡 4 小時，中午又沒時間吃飯只喝了杯咖啡，等一下練腿還要照原本課表衝大重量深蹲嗎？', 'I only slept 4 hours last night and skipped lunch. Should I still do heavy squats today or take a lighter workout?')">⚡ 睡4h沒吃能深蹲嗎？</button>
+        <button type="button" class="ai-chip" onclick="sendLocalizedGymPrompt('太重了，下一組幫我減輕 5 公斤', 'Too heavy, drop 5 kg for my next set')">🥵 太重了下組 -5kg</button>
+        <button type="button" class="ai-chip" onclick="sendLocalizedGymPrompt('剛剛這組感覺很輕鬆，下一組幫我加重！', 'That set felt easy, increase weight for the next set')">🔥 太輕鬆了加重</button>
+        <button type="button" class="ai-chip" onclick="sendLocalizedGymPrompt('肩膀關節推的時候有點刺痛！', 'My shoulder joint feels sharp pain when pressing!')">🚨 關節/肩膀刺痛！</button>
+        <button type="button" class="ai-chip" onclick="sendLocalizedGymPrompt('幫我記錄午餐：香煎菲力牛排 520大卡，蛋白質 45g', 'Log my lunch: seared tenderloin steak 520 kcal, 45g protein')">🥗 記錄牛排 520 kcal</button>
+        <button type="button" class="ai-chip" onclick="sendLocalizedGymPrompt('昨晚睡眠 8 小時，精神很好，幫我打卡', 'I slept 8 hours last night and feel great, log my check-in')">🛌 睡滿 8h 打卡</button>
+        <button type="button" class="ai-chip" onclick="sendLocalizedGymPrompt('組間休息幫我加長到3分鐘', 'Extend my rest timer to 3 minutes')">⏱️ 休息加到3分鐘</button>
       </div>
 
       <!-- Live Interim Speech Transcript Banner -->
@@ -14608,24 +14699,25 @@ function updateHeaderUserDisplay() {
   const nameEl = document.getElementById('header-user-name');
   const avatarEl = document.getElementById('header-user-avatar');
   const navLabel = document.getElementById('nav-user-label');
+  const isEnUi = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
   if (!currentActiveUser || !HoldOnAuth.getToken()) {
     if (pillEl) pillEl.classList.add('is-logged-out');
-    if (nameEl) nameEl.innerText = '登入 / 註冊';
+    if (nameEl) nameEl.innerText = isEnUi ? 'Sign In' : '登入 / 註冊';
     if (avatarEl) avatarEl.innerText = 'R';
     return;
   }
   if (pillEl) pillEl.classList.remove('is-logged-out');
   const isCoach = (typeof hasCoachPrivilege === 'function') && hasCoachPrivilege();
-  const disp = String(currentActiveUser.name || currentActiveUser.username || '學員').trim();
+  const disp = String(currentActiveUser.name || currentActiveUser.username || (isEnUi ? 'Member' : '學員')).trim();
 
   if (nameEl) {
-    nameEl.innerText = isCoach ? `${disp} · 管理` : disp;
+    nameEl.innerText = isCoach ? (isEnUi ? `${disp} · Admin` : `${disp} · 管理`) : disp;
   }
   if (avatarEl) {
     avatarEl.innerText = isCoach ? '👑' : (disp.slice(0, 1).toUpperCase() || 'U');
   }
   if (navLabel) {
-    navLabel.innerText = isCoach ? '教練中心' : '個人檔案';
+    navLabel.innerText = isCoach ? (isEnUi ? 'Coach Hub' : '教練中心') : (isEnUi ? 'Profile' : '個人檔案');
   }
 }
 
@@ -22637,7 +22729,7 @@ const HoldOnVoiceEngine = {
     document.addEventListener('click', unlock, { once: true, passive: true });
   },
 
-  setOutputLanguage(lang) {
+  setOutputLanguage(lang, opts = {}) {
     this.outputLang = this.normalizeLang(lang);
     if (this.outputLang === 'en') {
       this.sttLang = 'en-US';
@@ -22653,7 +22745,10 @@ const HoldOnVoiceEngine = {
     this.updateAudioSettingsUI();
     if (typeof FloatingAIOrb !== 'undefined') FloatingAIOrb.syncPersona();
     if (typeof CoachChatBottomSheet !== 'undefined') CoachChatBottomSheet.syncPersona();
-    this.previewCurrentVoice();
+    if (!opts.skipI18n && typeof HoldOnI18n !== 'undefined') {
+      HoldOnI18n.setLang(this.outputLang, { syncVoice: false });
+    }
+    if (!opts.silent) this.previewCurrentVoice();
   },
 
   setNeuralGender(gender) {
@@ -22762,9 +22857,16 @@ const HoldOnVoiceEngine = {
     // Active Voice Readout Summary in Settings Language & Audio panels
     const sumEl = document.getElementById('settings-active-voice-summary');
     if (sumEl) {
-      const genderZh = isMale ? '男聲' : '女聲';
       const dispName = activeVoice.displayName || activeVoice.id;
-      sumEl.innerHTML = `<span>目前教練：<strong>${dispName}</strong>（${langCfg.langLabel}${genderZh}）</span>`;
+      const isUiEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn()) || lang === 'en';
+      if (isUiEn) {
+        const gEn = isMale ? 'Male' : 'Female';
+        const lEn = lang === 'en' ? 'US English' : 'Mandarin';
+        sumEl.innerHTML = `<span>Active Coach: <strong>${dispName}</strong> (${lEn} ${gEn})</span>`;
+      } else {
+        const genderZh = isMale ? '男聲' : '女聲';
+        sumEl.innerHTML = `<span>目前教練：<strong>${dispName}</strong>（${langCfg.langLabel}${genderZh}）</span>`;
+      }
     }
     const audioPill = document.getElementById('audio-panel-voice-pill');
     if (audioPill) audioPill.innerText = activeVoice.displayName || activeVoice.id;
@@ -24222,9 +24324,11 @@ const JevIntentRouter = {
     const storeGear = (typeof HoldOnStoreEngine !== 'undefined' && Array.isArray(HoldOnStoreEngine.GEAR_ITEMS))
       ? HoldOnStoreEngine.GEAR_ITEMS.map(g => ({ id: g.id, name: g.name, joint: g.joint, price: g.price }))
       : [];
-    const outLangPref = (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.normalizeLang === 'function')
-      ? HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang)
-      : 'zh';
+    const outLangPref = (typeof HoldOnI18n !== 'undefined')
+      ? HoldOnI18n.getLang()
+      : ((typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.normalizeLang === 'function')
+        ? HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang)
+        : 'zh');
     const pendingAction = activePending
       ? {
           type: activePending.type,
@@ -25220,12 +25324,20 @@ const HoldOnAiCoach = {
       document.getElementById('ai-chat-history')
     ];
 
-    const uName = (currentActiveUser && currentActiveUser.name) ? currentActiveUser.name : '學員';
-    const welcomeMsg = `${uName}，準備開練了嗎？你的訓練課表跟飲食目標我都連好了——今天想調重量、問動作，還是記一下剛吃進去的熱量，直接跟我說就行。`;
+    const uName = (currentActiveUser && currentActiveUser.name)
+      ? currentActiveUser.name
+      : ((typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn()) ? 'Athlete' : '學員');
+    const isEnUi = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    const welcomeMsg = isEnUi
+      ? `Hey ${uName}, ready to train? Your routines and nutrition targets are synced — ask me to adjust loads, check form, or log a meal anytime.`
+      : `${uName}，準備開練了嗎？你的訓練課表跟飲食目標我都連好了——今天想調重量、問動作，還是記一下剛吃進去的熱量，直接跟我說就行。`;
+    const welcomeBadge = isEnUi
+      ? '📖 NSCA Strength Science & RPE Autoregulation'
+      : '📖 NSCA 運動科學與 RPE 自覺強度控管';
     const welcomeHtml = `
       <div class="ai-msg coach ai-welcome-banner">
         <div>${this.escapeTraceHtml(welcomeMsg)}</div>
-        <div class="rag-citation-badge" style="margin-top:6px;">📖 NSCA 運動科學與 RPE 自覺強度控管</div>
+        <div class="rag-citation-badge" style="margin-top:6px;">${welcomeBadge}</div>
       </div>
     `;
 
@@ -25235,7 +25347,9 @@ const HoldOnAiCoach = {
         const isLive = Boolean(m.meta.isThinking);
         const isExpanded = Boolean(m.meta.traceExpanded);
         const wrapCls = `thinking-trace-wrap${isLive ? ' is-live' : ''}${isExpanded ? ' expanded' : ''}`;
-        const pillTitle = this.escapeTraceHtml(m.meta.traceSummary || '思考與協作過程');
+        const pillTitle = this.escapeTraceHtml(
+        m.meta.traceSummary || ((typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn()) ? 'Coach Reasoning' : '思考與協作過程')
+      );
         const stepsHtml = m.meta.traceSteps.map(step => `
           <div class="thinking-step">
             <span class="thinking-agent-tag ${this.escapeTraceHtml(step.roleKey || 'router')}">${this.escapeTraceHtml(step.agentLabel || '分析')}</span>
@@ -25266,10 +25380,10 @@ const HoldOnAiCoach = {
         extraHtml += `
           <div class="mcp-exec-card">
             <div class="mcp-exec-header">
-              <span class="mcp-exec-badge">⚡ 已同步課表與紀錄</span>
+              <span class="mcp-exec-badge">${(typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn()) ? '⚡ App & Logs Synced' : '⚡ 已同步課表與紀錄'}</span>
               <span class="mcp-exec-status">SUCCESS ✓</span>
             </div>
-            <div class="mcp-exec-title">${m.meta.mcpTitle || '個人資料已更新'}</div>
+            <div class="mcp-exec-title">${m.meta.mcpTitle || ((typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn()) ? 'Profile Updated' : '個人資料已更新')}</div>
             <div class="mcp-exec-detail">${m.meta.mcpAction}</div>
           </div>
         `;
@@ -25742,13 +25856,16 @@ const HoldOnAiCoach = {
         if (activePendingNow && (routing.intent === 'SKIP_OR_REST' || /(?:唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel)/i.test(text))) {
           this.clearPendingAction();
           if (routing.intent === 'GENERAL_CHAT') {
+            const isEnDecline = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
             agentResult = {
               agent: 'SupervisorAgent',
-              reply: '好的，先為您取消這個步驟；若有其他調整需求，隨時告訴我。',
-              mcpTitle: '已取消待確認操作',
-              mcpAction: '已清除待執行動作 ✓',
+              reply: isEnDecline
+                ? 'Got it — canceled that step for now. Let me know whenever you want to adjust anything else.'
+                : '好的，先為您取消這個步驟；若有其他調整需求，隨時告訴我。',
+              mcpTitle: isEnDecline ? 'Pending Action Canceled' : '已取消待確認操作',
+              mcpAction: isEnDecline ? 'Cleared pending step ✓' : '已清除待執行動作 ✓',
               thinkingSteps: [
-                { roleKey: 'router', agentLabel: '需求解析', text: '偵測到學員暫緩或取消目前待確認操作' }
+                { roleKey: 'router', agentLabel: isEnDecline ? 'Intent' : '需求解析', text: isEnDecline ? 'Detected user deferral or cancellation' : '偵測到學員暫緩或取消目前待確認操作' }
               ]
             };
           }
@@ -25931,9 +26048,13 @@ const HoldOnAiCoach = {
         }
       }
     } catch (err) {
+      window._lastCoachErr = String((err && (err.stack || err.message)) || err);
       console.error('Coach processUserMessage error:', err);
-      const errReply = '剛剛處理這句時遇到一點小狀況，可以再說一次或先檢查目前訓練課表狀態。';
-      this.finalizeThinkingMessage(traceIdx, errReply, { ragCitation: '私人教練' });
+      const isEnErr = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+      const errReply = isEnErr
+        ? 'Ran into a quick snag processing that — please try saying it again or check your active workout.'
+        : '剛剛處理這句時遇到一點小狀況，可以再說一次或先檢查目前訓練課表狀態。';
+      this.finalizeThinkingMessage(traceIdx, errReply, { ragCitation: isEnErr ? 'Personal Coach' : '私人教練' });
       if (typeof useCoachStore !== 'undefined') {
         useCoachStore.getState().completeTraceAndSync({ status: 'error' });
       }
@@ -25965,10 +26086,11 @@ const HoldOnAiCoach = {
     const gender = u.gender || 'male';
     const goal = u.goal || 'muscle';
     const exp = u.experience || 'intermediate';
-    const rawLang = (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.normalizeLang === 'function')
-      ? HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang)
-      : 'zh';
-    const isEn = rawLang === 'en' && !/[\u4e00-\u9fff]/.test(userInput || '');
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn()) || (
+      (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.normalizeLang === 'function')
+      && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'en'
+      && !/[\u4e00-\u9fff]/.test(userInput || '')
+    );
 
     const progSet = (typeof getRecommendedProgramSet === 'function')
       ? getRecommendedProgramSet(gender, goal, exp)
@@ -26057,24 +26179,33 @@ const HoldOnAiCoach = {
       }
     });
 
+    const dispChosenName = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(chosenRoutine.name) : chosenRoutine.name;
+    const dispSetTitle = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(progSet.title) : progSet.title;
+    const dispBadge = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(progSet.badge || '') : (progSet.badge || '');
+
     const exPreview = (chosenRoutine.exercises || []).slice(0, 4).map(ex => {
       const meta = (typeof findExerciseById === 'function') ? findExerciseById(ex.id) : null;
-      const exName = meta ? meta.name.split(' (')[0] : (ex.name || ex.id);
+      const fullMetaName = meta ? String(meta.name || '') : String(ex.name || ex.id || '');
+      const enMatch = fullMetaName.match(/\(([^)]+)\)/);
+      const exName = isEn
+        ? (enMatch ? enMatch[1] : ((typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(fullMetaName.split(' (')[0]) : fullMetaName))
+        : fullMetaName.split(' (')[0];
       const setsArr = Array.isArray(ex.defaultSets) ? ex.defaultSets : [];
       const workSets = setsArr.filter(s => s.tag !== 'W').length || setsArr.length || 3;
-      return `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:rgba(59,130,246,0.14);border:1px solid rgba(59,130,246,0.28);color:#bfdbfe;font-size:0.72rem;">${this.escapeTraceHtml(exName)} <strong>${workSets}組</strong></span>`;
+      const setsUnit = isEn ? 'sets' : '組';
+      return `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:rgba(59,130,246,0.14);border:1px solid rgba(59,130,246,0.28);color:#bfdbfe;font-size:0.72rem;">${this.escapeTraceHtml(exName)} <strong>${workSets}${isEn ? ' ' : ''}${setsUnit}</strong></span>`;
     }).join('');
 
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(56,189,248,0.28);">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-          <span style="font-size:0.76rem;font-weight:800;color:#38bdf8;">已代入整套課表（共 ${clonedRoutines.length} 天）</span>
-          <span style="font-size:0.7rem;color:#94a3b8;">${this.escapeTraceHtml(progSet.badge || '')}</span>
+          <span style="font-size:0.76rem;font-weight:800;color:#38bdf8;">${isEn ? `Routine Loaded (${clonedRoutines.length}-Day Split)` : `已代入整套課表（共 ${clonedRoutines.length} 天）`}</span>
+          <span style="font-size:0.7rem;color:#94a3b8;">${this.escapeTraceHtml(dispBadge)}</span>
         </div>
-        <div style="font-size:0.84rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">首選開練：${this.escapeTraceHtml(chosenRoutine.name)}</div>
+        <div style="font-size:0.84rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">${isEn ? `Up Next: ${this.escapeTraceHtml(dispChosenName)}` : `首選開練：${this.escapeTraceHtml(chosenRoutine.name)}`}</div>
         <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;">${exPreview}</div>
         <button type="button" onclick="HoldOnAiCoach.confirmAndStartPendingRoutine('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#2563eb,#0ea5e9);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          ⚡ 立即開始訓練（${this.escapeTraceHtml(chosenRoutine.name)}）
+          ${isEn ? `⚡ Start Workout Now (${this.escapeTraceHtml(dispChosenName)})` : `⚡ 立即開始訓練（${this.escapeTraceHtml(chosenRoutine.name)}）`}
         </button>
       </div>
     `;
@@ -26082,7 +26213,7 @@ const HoldOnAiCoach = {
     const exCount = (chosenRoutine.exercises || []).length;
     let reply;
     if (isEn) {
-      reply = `I've matched and loaded the ${clonedRoutines.length}-day "${progSet.title}" routine for your profile (${exCount} exercises in Day 1: ${chosenRoutine.name}). Want to start training right now?`;
+      reply = `I've matched and loaded the ${clonedRoutines.length}-day "${dispSetTitle}" routine for your profile (${exCount} exercises in "${dispChosenName}"). Want to start training right now?`;
     } else {
       reply = `已依您的目標與程度配對並直接載入整套【${progSet.title}】（共 ${clonedRoutines.length} 天，首日「${chosenRoutine.name}」包含 ${exCount} 個動作與熱身組）。要現在就開始訓練嗎？`;
     }
@@ -26090,13 +26221,13 @@ const HoldOnAiCoach = {
     return {
       agent: 'TrainingAgent',
       reply,
-      mcpTitle: `已載入 ${clonedRoutines.length} 天完整課表`,
-      mcpAction: `已代入【${progSet.title}】並待機確認啟動「${chosenRoutine.name}」✓`,
+      mcpTitle: isEn ? `Loaded ${clonedRoutines.length}-Day Routine` : `已載入 ${clonedRoutines.length} 天完整課表`,
+      mcpAction: isEn ? `Loaded "${dispSetTitle}" · Ready to start "${dispChosenName}" ✓` : `已代入【${progSet.title}】並待機確認啟動「${chosenRoutine.name}」✓`,
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: '識別為個人化完整課表推薦需求' },
-        { roleKey: 'recovery', agentLabel: '安全檢核', text: bannedIds.size > 0 ? `已自動過濾 ${bannedIds.size} 項關節禁忌動作` : '已比對個人檔案與安全規則' },
-        { roleKey: 'training', agentLabel: '訓練顧問', text: `已代入【${progSet.title}】(${clonedRoutines.length}天) 並等待確認開始「${chosenRoutine.name}」` }
+        { roleKey: 'router', agentLabel: isEn ? 'Intent' : '需求解析', text: isEn ? 'Matched full-split routine recommendation request' : '識別為個人化完整課表推薦需求' },
+        { roleKey: 'recovery', agentLabel: isEn ? 'Safety' : '安全檢核', text: bannedIds.size > 0 ? (isEn ? `Filtered ${bannedIds.size} restricted exercise(s)` : `已自動過濾 ${bannedIds.size} 項關節禁忌動作`) : (isEn ? 'Verified profile & joint safety rules' : '已比對個人檔案與安全規則') },
+        { roleKey: 'training', agentLabel: isEn ? 'Training' : '訓練顧問', text: isEn ? `Loaded "${dispSetTitle}" (${clonedRoutines.length}d) & awaiting start confirm` : `已代入【${progSet.title}】(${clonedRoutines.length}天) 並等待確認開始「${chosenRoutine.name}」` }
       ]
     };
   },
@@ -26125,25 +26256,27 @@ const HoldOnAiCoach = {
       }
     }, 650);
 
-    const rawLang = (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.normalizeLang === 'function')
-      ? HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang)
-      : 'zh';
-    const isEn = rawLang === 'en' && !/[\u4e00-\u9fff]/.test(userInput || '');
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn()) || (
+      (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.normalizeLang === 'function')
+      && HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang) === 'en'
+      && !/[\u4e00-\u9fff]/.test(userInput || '')
+    );
+    const dispPendingName = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(pending.routineName) : pending.routineName;
 
     let reply;
     if (isEn) {
-      reply = `Let's go! Starting "${pending.routineName}" now — warm up with the first set and keep it controlled!`;
+      reply = `Let's go! Starting "${dispPendingName}" now — warm up with the first set and keep every rep controlled!`;
     } else {
       reply = `太棒了，我們現在開始！已為您啟動【${pending.routineName}】，請先從第一組熱身組開始活動開關節，有需要調整隨時告訴我！`;
     }
 
     if (fromButton) {
       this.appendMessage('coach', reply, {
-        mcpTitle: '開始訓練',
-        mcpAction: `已啟動【${pending.routineName}】✓`,
-        ragCitation: '私人教練'
+        mcpTitle: isEn ? 'Workout Started' : '開始訓練',
+        mcpAction: isEn ? `Started "${dispPendingName}" ✓` : `已啟動【${pending.routineName}】✓`,
+        ragCitation: isEn ? 'Personal Coach' : '私人教練'
       });
-      this.updateBarSpeech(`「${reply}」`);
+      this.updateBarSpeech(isEn ? `"${reply}"` : `「${reply}」`);
       if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.speak(reply);
       return null;
     }
@@ -26151,11 +26284,11 @@ const HoldOnAiCoach = {
     return {
       agent: 'TrainingAgent',
       reply,
-      mcpTitle: '開始訓練',
-      mcpAction: `已確認並啟動【${pending.routineName}】✓`,
+      mcpTitle: isEn ? 'Workout Started' : '開始訓練',
+      mcpAction: isEn ? `Confirmed & started "${dispPendingName}" ✓` : `已確認並啟動【${pending.routineName}】✓`,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '確認意圖', text: '偵測到學員確認開始推薦課表' },
-        { roleKey: 'training', agentLabel: '訓練啟動', text: `已切換至訓練畫面並載入【${pending.routineName}】` }
+        { roleKey: 'router', agentLabel: isEn ? 'Confirmed' : '確認意圖', text: isEn ? 'User confirmed starting recommended routine' : '偵測到學員確認開始推薦課表' },
+        { roleKey: 'training', agentLabel: isEn ? 'Training' : '訓練啟動', text: isEn ? `Switched to active session: "${dispPendingName}"` : `已切換至訓練畫面並載入【${pending.routineName}】` }
       ]
     };
   },
@@ -26220,22 +26353,26 @@ const HoldOnAiCoach = {
     const isVeg = /素食|吃素|vegetarian/i.test(restText);
     const noDairy = /乳糖|dairy/i.test(restText);
 
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const optA = isVeg
-      ? { label: '方案 A', foodName: '統一陽光無糖高纖豆漿＋茶葉蛋 2 顆＋現蒸地瓜（約 150g）', calories: 500, protein: 29, carbs: 58, fat: 16, mealType: 'dinner' }
-      : { label: '方案 A', foodName: '21Plus 泰式檸檬雞胸＋統一陽光無糖高纖豆漿＋茶葉蛋', calories: 356, protein: 46, carbs: 17, fat: 13, mealType: 'dinner' };
+      ? { label: isEn ? 'Option A' : '方案 A', foodName: isEn ? 'Unsweetened High-Fiber Soy Milk + 2 Tea Eggs + Steamed Sweet Potato (150g)' : '統一陽光無糖高纖豆漿＋茶葉蛋 2 顆＋現蒸地瓜（約 150g）', calories: 500, protein: 29, carbs: 58, fat: 16, mealType: 'dinner' }
+      : { label: isEn ? 'Option A' : '方案 A', foodName: isEn ? '21Plus Thai Lemon Chicken Breast + Unsweetened Soy Milk + Tea Egg' : '21Plus 泰式檸檬雞胸＋統一陽光無糖高纖豆漿＋茶葉蛋', calories: 356, protein: 46, carbs: 17, fat: 13, mealType: 'dinner' };
     const optB = noDairy
-      ? { label: '方案 B', foodName: '21Plus 椒麻雞胸肉＋茶葉蛋 2 顆＋無糖綠茶', calories: 267, protein: 37, carbs: 4, fat: 12, mealType: 'dinner' }
-      : { label: '方案 B', foodName: '21Plus 椒麻雞胸肉＋7-ELEVEN 雙蔬鮪魚御飯糰＋石安牧場香滷蛋白丁', calories: 371, protein: 35, carbs: 39, fat: 8, mealType: 'dinner' };
+      ? { label: isEn ? 'Option B' : '方案 B', foodName: isEn ? '21Plus Pepper Chicken Breast + 2 Tea Eggs + Unsweetened Green Tea' : '21Plus 椒麻雞胸肉＋茶葉蛋 2 顆＋無糖綠茶', calories: 267, protein: 37, carbs: 4, fat: 12, mealType: 'dinner' }
+      : { label: isEn ? 'Option B' : '方案 B', foodName: isEn ? '21Plus Pepper Chicken Breast + Tuna Onigiri + Braised Egg Whites' : '21Plus 椒麻雞胸肉＋7-ELEVEN 雙蔬鮪魚御飯糰＋石安牧場香滷蛋白丁', calories: 371, protein: 35, carbs: 39, fat: 8, mealType: 'dinner' };
     return { gapP, remainCal, sum, options: [optA, optB] };
   },
 
   executeFinishWorkoutWorkflow(userInput = '', routing = {}) {
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     if (!currentWorkout) {
       return {
         agent: 'TrainingAgent',
-        reply: '你目前尚未開啟進行中的訓練喔！想直接推薦一套新課表開練嗎？',
-        mcpTitle: '訓練狀態檢查',
-        mcpAction: '目前無進行中課表'
+        reply: isEn
+          ? 'No workout is currently active. Want me to recommend a routine to start?'
+          : '你目前尚未開啟進行中的訓練喔！想直接推薦一套新課表開練嗎？',
+        mcpTitle: isEn ? 'Workout Status' : '訓練狀態檢查',
+        mcpAction: isEn ? 'No active workout' : '目前無進行中課表'
       };
     }
     let completedSets = 0;
@@ -26249,10 +26386,11 @@ const HoldOnAiCoach = {
       });
     });
     const mealData = this.buildRecommendedMealOptions();
+    const dispWName = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(currentWorkout.name) : currentWorkout.name;
 
     this.setPendingAction({
       type: 'FINISH_WORKOUT_AND_NUTRITION',
-      title: `存檔【${currentWorkout.name}】並推薦補充蛋白質方案`,
+      title: isEn ? `Save "${dispWName}" & get post-workout protein` : `存檔【${currentWorkout.name}】並推薦補充蛋白質方案`,
       payload: {
         workoutName: currentWorkout.name,
         completedSets,
@@ -26263,33 +26401,35 @@ const HoldOnAiCoach = {
 
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(16,185,129,0.34);">
-        <div style="font-size:0.76rem;font-weight:800;color:#34d399;margin-bottom:6px;">今日訓練結算預覽 · ${this.escapeTraceHtml(currentWorkout.name)}</div>
+        <div style="font-size:0.76rem;font-weight:800;color:#34d399;margin-bottom:6px;">${isEn ? `Session Summary · ${this.escapeTraceHtml(dispWName)}` : `今日訓練結算預覽 · ${this.escapeTraceHtml(currentWorkout.name)}`}</div>
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px;text-align:center;">
-          <div style="padding:6px;border-radius:8px;background:rgba(255,255,255,0.04);"><div style="font-size:0.68rem;color:#94a3b8;">完成組數</div><div style="font-size:0.9rem;font-weight:800;color:#f8fafc;">${completedSets} 組</div></div>
-          <div style="padding:6px;border-radius:8px;background:rgba(255,255,255,0.04);"><div style="font-size:0.68rem;color:#94a3b8;">累積訓練量</div><div style="font-size:0.9rem;font-weight:800;color:#38bdf8;">${Math.round(totalVol)} kg</div></div>
-          <div style="padding:6px;border-radius:8px;background:rgba(255,255,255,0.04);"><div style="font-size:0.68rem;color:#94a3b8;">蛋白缺口</div><div style="font-size:0.9rem;font-weight:800;color:#fbbf24;">${mealData.gapP} g</div></div>
+          <div style="padding:6px;border-radius:8px;background:rgba(255,255,255,0.04);"><div style="font-size:0.68rem;color:#94a3b8;">${isEn ? 'Sets' : '完成組數'}</div><div style="font-size:0.9rem;font-weight:800;color:#f8fafc;">${completedSets}${isEn ? '' : ' 組'}</div></div>
+          <div style="padding:6px;border-radius:8px;background:rgba(255,255,255,0.04);"><div style="font-size:0.68rem;color:#94a3b8;">${isEn ? 'Volume' : '累積訓練量'}</div><div style="font-size:0.9rem;font-weight:800;color:#38bdf8;">${Math.round(totalVol)} kg</div></div>
+          <div style="padding:6px;border-radius:8px;background:rgba(255,255,255,0.04);"><div style="font-size:0.68rem;color:#94a3b8;">${isEn ? 'Protein Gap' : '蛋白缺口'}</div><div style="font-size:0.9rem;font-weight:800;color:#fbbf24;">${mealData.gapP} g</div></div>
         </div>
         <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#059669,#10b981);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          ✓ 確認存檔並查看補充蛋白質建議
+          ${isEn ? '✓ Save Session & View Protein Options' : '✓ 確認存檔並查看補充蛋白質建議'}
         </button>
       </div>
     `;
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
     const reply = llmReply
-      ? `${llmReply}（今日完成 ${completedSets} 組 · ${Math.round(totalVol)} kg，蛋白質尚缺 ${mealData.gapP}g）`
-      : `辛苦了！今天共完成 ${completedSets} 組（累積訓練量 ${Math.round(totalVol)} kg），今日蛋白質尚缺 ${mealData.gapP} 克。要為您立刻存檔結束訓練，並推薦今晚補充蛋白質方案嗎？`;
+      ? (isEn ? `${llmReply} (${completedSets} sets · ${Math.round(totalVol)} kg, ${mealData.gapP}g protein left)` : `${llmReply}（今日完成 ${completedSets} 組 · ${Math.round(totalVol)} kg，蛋白質尚缺 ${mealData.gapP}g）`)
+      : (isEn
+          ? `Great work! You finished ${completedSets} sets (${Math.round(totalVol)} kg total volume) with ${mealData.gapP}g protein remaining today. Want me to save this workout and suggest post-workout protein?`
+          : `辛苦了！今天共完成 ${completedSets} 組（累積訓練量 ${Math.round(totalVol)} kg），今日蛋白質尚缺 ${mealData.gapP} 克。要為您立刻存檔結束訓練，並推薦今晚補充蛋白質方案嗎？`);
 
     return {
       agent: 'TrainingAgent',
       reply,
-      mcpTitle: '訓練收工 × 營養銜接預覽',
-      mcpAction: `已完成 ${completedSets} 組 · 等待確認存檔與補蛋白方案`,
+      mcpTitle: isEn ? 'Wrap-Up × Post-Workout Nutrition' : '訓練收工 × 營養銜接預覽',
+      mcpAction: isEn ? `${completedSets} sets logged · Awaiting save confirmation` : `已完成 ${completedSets} 組 · 等待確認存檔與補蛋白方案`,
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: `識別為訓練結束收工並銜接訓後營養需求（${routing.routerSource === 'llm' ? '語意規劃' : '快速解析'}）` },
-        { roleKey: 'training', agentLabel: '訓練顧問', text: `統計完成 ${completedSets} 組（${Math.round(totalVol)} kg）` },
-        { roleKey: 'nutrition', agentLabel: '營養顧問', text: `盤點今日蛋白質缺口尚餘 ${mealData.gapP}g` }
+        { roleKey: 'router', agentLabel: isEn ? 'Intent' : '需求解析', text: isEn ? 'Detected session wrap-up & nutrition handoff' : `識別為訓練結束收工並銜接訓後營養需求（${routing.routerSource === 'llm' ? '語意規劃' : '快速解析'}）` },
+        { roleKey: 'training', agentLabel: isEn ? 'Training' : '訓練顧問', text: isEn ? `Tallied ${completedSets} sets (${Math.round(totalVol)} kg)` : `統計完成 ${completedSets} 組（${Math.round(totalVol)} kg）` },
+        { roleKey: 'nutrition', agentLabel: isEn ? 'Diet' : '營養顧問', text: isEn ? `${mealData.gapP}g protein remaining today` : `盤點今日蛋白質缺口尚餘 ${mealData.gapP}g` }
       ]
     };
   },
@@ -26298,6 +26438,7 @@ const HoldOnAiCoach = {
     if (typeof switchTab === 'function') switchTab('nutrition');
     if (typeof HoldOnNutritionEngine !== 'undefined') HoldOnNutritionEngine.renderNutritionPage();
 
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const mealData = this.buildRecommendedMealOptions(memCtx);
     const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
     const llmRawOpts = Array.isArray(ap.options) ? ap.options : [];
@@ -26305,7 +26446,7 @@ const HoldOnAiCoach = {
       .filter(o => o && typeof o === 'object' && String(o.foodName || '').trim())
       .slice(0, 2)
       .map((o, idx) => ({
-        label: String(o.label || (idx === 0 ? '方案 A' : '方案 B')).trim(),
+        label: String(o.label || (isEn ? (idx === 0 ? 'Option A' : 'Option B') : (idx === 0 ? '方案 A' : '方案 B'))).trim(),
         foodName: String(o.foodName).trim(),
         calories: Math.max(50, Math.min(2000, Math.round(Number(o.calories) || 380))),
         protein: Math.max(0, Math.min(200, Math.round(Number(o.protein) || 30))),
@@ -26331,7 +26472,7 @@ const HoldOnAiCoach = {
 
     this.setPendingAction({
       type: 'LOG_RECOMMENDED_MEAL',
-      title: `記帳 ${optA.foodName}`,
+      title: isEn ? `Log ${optA.foodName}` : `記帳 ${optA.foodName}`,
       payload: { options: finalOptions, venue: effectiveVenue, rejectedItems }
     });
 
@@ -26339,16 +26480,16 @@ const HoldOnAiCoach = {
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(16,185,129,0.3);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span style="font-size:0.76rem;font-weight:800;color:#34d399;">今日缺口：熱量 ${mealData.remainCal} kcal · 蛋白 ${mealData.gapP}g${venueTag}</span>
+          <span style="font-size:0.76rem;font-weight:800;color:#34d399;">${isEn ? `Remaining: ${mealData.remainCal} kcal · ${mealData.gapP}g protein${venueTag}` : `今日缺口：熱量 ${mealData.remainCal} kcal · 蛋白 ${mealData.gapP}g${venueTag}`}</span>
         </div>
         ${finalOptions.map((opt, idx) => `
           <div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);margin-bottom:7px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
-              <div style="font-size:0.78rem;font-weight:800;color:#f8fafc;">${this.escapeTraceHtml(opt.label)}：${this.escapeTraceHtml(opt.foodName)}</div>
-              <div style="font-size:0.7rem;color:#94a3b8;">${opt.calories} kcal · 蛋白 ${opt.protein}g · 碳水 ${opt.carbs}g</div>
+              <div style="font-size:0.78rem;font-weight:800;color:#f8fafc;">${this.escapeTraceHtml(opt.label)}${isEn ? ': ' : '：'}${this.escapeTraceHtml(opt.foodName)}</div>
+              <div style="font-size:0.7rem;color:#94a3b8;">${opt.calories} kcal · ${isEn ? `Protein ${opt.protein}g · Carbs ${opt.carbs}g` : `蛋白 ${opt.protein}g · 碳水 ${opt.carbs}g`}</div>
             </div>
             <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true, ${idx})" style="flex-shrink:0;padding:6px 10px;border-radius:8px;border:none;background:#10b981;color:#fff;font-size:0.72rem;font-weight:800;cursor:pointer;">
-              一鍵記帳
+              ${isEn ? 'Log Meal' : '一鍵記帳'}
             </button>
           </div>
         `).join('')}
@@ -26356,17 +26497,19 @@ const HoldOnAiCoach = {
     `;
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
-    const reply = llmReply || `已切換至飲食頁面！今日蛋白質尚缺 ${mealData.gapP} 克、剩餘熱量約 ${mealData.remainCal} 大卡。優先推薦【${optA.foodName}】（${optA.calories} kcal／蛋白質 ${optA.protein}g），另有方案 B【${optB.foodName}】。需要將方案 A 直接記錄進今日飲食嗎？`;
+    const reply = llmReply || (isEn
+      ? `Switched to Nutrition! You have ${mealData.remainCal} kcal and ${mealData.gapP}g protein left. Top pick: ${optA.foodName} (${optA.calories} kcal / ${optA.protein}g protein), or Option B: ${optB.foodName}. Want me to log Option A?`
+      : `已切換至飲食頁面！今日蛋白質尚缺 ${mealData.gapP} 克、剩餘熱量約 ${mealData.remainCal} 大卡。優先推薦【${optA.foodName}】（${optA.calories} kcal／蛋白質 ${optA.protein}g），另有方案 B【${optB.foodName}】。需要將方案 A 直接記錄進今日飲食嗎？`);
 
     return {
       agent: 'NutritionAgent',
       reply,
-      mcpTitle: '營養缺口 × 主動點餐',
-      mcpAction: `尚缺蛋白 ${mealData.gapP}g · 已動態生成 ${finalOptions.length} 組方案`,
+      mcpTitle: isEn ? 'Macro Gap × Meal Pick' : '營養缺口 × 主動點餐',
+      mcpAction: isEn ? `${mealData.gapP}g protein left · Ready to log` : `尚缺蛋白 ${mealData.gapP}g · 已動態生成 ${finalOptions.length} 組方案`,
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: `識別為個人化餐食推薦（${validLlmOpts.length > 0 ? 'AI 依場景即時規劃' : '安全方案'}）` },
-        { roleKey: 'nutrition', agentLabel: '營養顧問', text: `尚缺 ${mealData.gapP}g 蛋白質，已備好【${optA.foodName}】等方案` }
+        { roleKey: 'router', agentLabel: isEn ? 'Intent' : '需求解析', text: isEn ? 'Matched personalized meal recommendation' : `識別為個人化餐食推薦（${validLlmOpts.length > 0 ? 'AI 依場景即時規劃' : '安全方案'}）` },
+        { roleKey: 'nutrition', agentLabel: isEn ? 'Diet' : '營養顧問', text: isEn ? `${mealData.gapP}g protein gap · Prepared "${optA.foodName}"` : `尚缺 ${mealData.gapP}g 蛋白質，已備好【${optA.foodName}】等方案` }
       ]
     };
   },
@@ -26425,8 +26568,9 @@ const HoldOnAiCoach = {
       dropSets,
       restTime: restSeconds
     });
-    const baseName = baseRoutine ? baseRoutine.name : '輕量恢復課表';
-    const deloadName = `${baseName}（減量恢復版）`;
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    const baseName = baseRoutine ? ((isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(baseRoutine.name) : baseRoutine.name) : (isEn ? 'Light Recovery Routine' : '輕量恢復課表');
+    const deloadName = isEn ? `${baseName} (Light Recovery)` : `${baseName}（減量恢復版）`;
     const dropPct = Math.round((1 - weightScale) * 100);
 
     this.setPendingAction({
@@ -26443,33 +26587,37 @@ const HoldOnAiCoach = {
 
     const exSummary = deloadExercises.slice(0, 3).map(ex => {
       const work = (ex.sets || []).find(s => s.tag !== 'W') || (ex.sets || [])[0];
-      return `<span style="padding:3px 8px;border-radius:999px;background:rgba(168,85,247,0.16);border:1px solid rgba(168,85,247,0.32);color:#e9d5ff;font-size:0.72rem;">${this.escapeTraceHtml(ex.name.split(' (')[0])} <strong>${work ? work.weight + 'kg' : ''} · ${ex.sets.length}組</strong></span>`;
+      const rawName = ex.name.split(' (')[0];
+      const exLabel = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(rawName) : rawName;
+      return `<span style="padding:3px 8px;border-radius:999px;background:rgba(168,85,247,0.16);border:1px solid rgba(168,85,247,0.32);color:#e9d5ff;font-size:0.72rem;">${this.escapeTraceHtml(exLabel)} <strong>${work ? work.weight + 'kg' : ''} · ${ex.sets.length}${isEn ? ' sets' : '組'}</strong></span>`;
     }).join('');
 
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(168,85,247,0.34);">
-        <div style="font-size:0.76rem;font-weight:800;color:#c084fc;margin-bottom:6px;">已更新睡眠紀錄（${sleepHrs}h · 準備度 ${readiness} 分）</div>
-        <div style="font-size:0.8rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">動態減量：重量 -${dropPct}% · 組數 -${dropSets} 組 · 休息 ${restSeconds}s</div>
+        <div style="font-size:0.76rem;font-weight:800;color:#c084fc;margin-bottom:6px;">${isEn ? `Sleep Updated (${sleepHrs}h · Readiness ${readiness})` : `已更新睡眠紀錄（${sleepHrs}h · 準備度 ${readiness} 分）`}</div>
+        <div style="font-size:0.8rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">${isEn ? `Deload: Load -${dropPct}% · -${dropSets} set(s) · Rest ${restSeconds}s` : `動態減量：重量 -${dropPct}% · 組數 -${dropSets} 組 · 休息 ${restSeconds}s`}</div>
         <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;">${exSummary}</div>
         <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#7c3aed,#6366f1);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          ⚡ 套用減量恢復版並立即訓練
+          ${isEn ? '⚡ Apply Light Routine & Start Now' : '⚡ 套用減量恢復版並立即訓練'}
         </button>
       </div>
     `;
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
-    const reply = llmReply || `已將昨晚 ${sleepHrs} 小時睡眠寫入恢復頁面（準備度 ${readiness} 分），並將今日課表調整為【減量恢復版】（重量降低 ${dropPct}%、減少 ${dropSets} 組、組間休息延長至 ${restSeconds} 秒）。要使用這套輕量減壓版立即開始訓練嗎？`;
+    const reply = llmReply || (isEn
+      ? `Logged ${sleepHrs}h sleep to Recovery (Readiness ${readiness}/100) and generated a Light Recovery version of today's workout (-${dropPct}% load, -${dropSets} set(s), ${restSeconds}s rest). Want to start with this lighter plan?`
+      : `已將昨晚 ${sleepHrs} 小時睡眠寫入恢復頁面（準備度 ${readiness} 分），並將今日課表調整為【減量恢復版】（重量降低 ${dropPct}%、減少 ${dropSets} 組、組間休息延長至 ${restSeconds} 秒）。要使用這套輕量減壓版立即開始訓練嗎？`);
 
     return {
       agent: 'RecoveryAgent',
       reply,
-      mcpTitle: '恢復寫入 × 自動減量開練',
-      mcpAction: `睡眠 ${sleepHrs}h（${readiness}分）已存檔 · 重量 -${dropPct}%`,
+      mcpTitle: isEn ? 'Recovery Synced × Deload Plan' : '恢復寫入 × 自動減量開練',
+      mcpAction: isEn ? `Logged ${sleepHrs}h (${readiness}/100) · Load -${dropPct}%` : `睡眠 ${sleepHrs}h（${readiness}分）已存檔 · 重量 -${dropPct}%`,
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: `識別疲勞／睡眠狀態（${sleepHrs}h）` },
-        { roleKey: 'recovery', agentLabel: '恢復顧問', text: `寫入睡眠與準備度（${readiness} 分）並切換至恢復分頁` },
-        { roleKey: 'training', agentLabel: '訓練顧問', text: `生成 -${dropPct}% 負重、-${dropSets} 組數之臨時減量版` }
+        { roleKey: 'router', agentLabel: isEn ? 'Intent' : '需求解析', text: isEn ? `Detected fatigue / sleep signal (${sleepHrs}h)` : `識別疲勞／睡眠狀態（${sleepHrs}h）` },
+        { roleKey: 'recovery', agentLabel: isEn ? 'Recovery' : '恢復顧問', text: isEn ? `Saved sleep & readiness (${readiness}/100)` : `寫入睡眠與準備度（${readiness} 分）並切換至恢復分頁` },
+        { roleKey: 'training', agentLabel: isEn ? 'Training' : '訓練顧問', text: isEn ? `Built temporary deload (-${dropPct}% load, -${dropSets} sets)` : `生成 -${dropPct}% 負重、-${dropSets} 組數之臨時減量版` }
       ]
     };
   },
@@ -26512,48 +26660,53 @@ const HoldOnAiCoach = {
       currentActiveUser = prevUser;
     }
 
-    const goalLabels = { fatloss: '減脂', muscle: '增肌', fitness: '維持/體態' };
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    const goalLabels = isEn
+      ? { fatloss: 'Fat Loss', muscle: 'Muscle Gain', fitness: 'Maintenance / Fitness' }
+      : { fatloss: '減脂', muscle: '增肌', fitness: '維持/體態' };
 
     this.setPendingAction({
       type: 'APPLY_PROFILE_UPDATE',
-      title: `更新體重 ${newWeight}kg · 目標 ${goalLabels[newGoal] || newGoal}`,
+      title: isEn ? `Update ${newWeight}kg · ${goalLabels[newGoal] || newGoal}` : `更新體重 ${newWeight}kg · 目標 ${goalLabels[newGoal] || newGoal}`,
       payload: { newWeight, newHeight, newAge, newGoal, newExp, beforeTargets, afterTargets }
     });
 
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(251,191,36,0.34);">
-        <div style="font-size:0.76rem;font-weight:800;color:#fbbf24;margin-bottom:6px;">個人檔案 × 營養目標聯動預覽</div>
+        <div style="font-size:0.76rem;font-weight:800;color:#fbbf24;margin-bottom:6px;">${isEn ? 'Profile × Macro Target Sync Preview' : '個人檔案 × 營養目標聯動預覽'}</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;font-size:0.74rem;">
           <div style="padding:7px;border-radius:8px;background:rgba(255,255,255,0.03);color:#94a3b8;">
-            <div style="font-weight:700;margin-bottom:2px;">更新前</div>
+            <div style="font-weight:700;margin-bottom:2px;">${isEn ? 'Before' : '更新前'}</div>
             <div>${u.weight || 70} kg · ${goalLabels[u.goal] || u.goal}</div>
-            <div>${beforeTargets.targetCal} kcal / 蛋白 ${beforeTargets.targetProtein}g</div>
+            <div>${beforeTargets.targetCal} kcal / ${isEn ? 'Protein' : '蛋白'} ${beforeTargets.targetProtein}g</div>
           </div>
           <div style="padding:7px;border-radius:8px;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.28);color:#fef3c7;">
-            <div style="font-weight:700;margin-bottom:2px;color:#fbbf24;">更新後</div>
+            <div style="font-weight:700;margin-bottom:2px;color:#fbbf24;">${isEn ? 'After' : '更新後'}</div>
             <div><strong>${newWeight} kg</strong> · <strong>${goalLabels[newGoal] || newGoal}</strong></div>
-            <div><strong>${afterTargets.targetCal} kcal</strong> / 蛋白 <strong>${afterTargets.targetProtein}g</strong></div>
+            <div><strong>${afterTargets.targetCal} kcal</strong> / ${isEn ? 'Protein' : '蛋白'} <strong>${afterTargets.targetProtein}g</strong></div>
           </div>
         </div>
         <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#d97706,#f59e0b);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          ✓ 確認一次套用至個人檔案與營養目標
+          ${isEn ? '✓ Confirm & Sync Profile + Macros' : '✓ 確認一次套用至個人檔案與營養目標'}
         </button>
       </div>
     `;
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
-    const reply = llmReply || `收到！已為您完成重算：體重更新為 ${newWeight} 公斤、目標調整為【${goalLabels[newGoal] || newGoal}】後，每日熱量目標將調整為 ${afterTargets.targetCal} kcal（蛋白質 ${afterTargets.targetProtein} 克）。確認一次套用到個人設定與飲食目標嗎？`;
+    const reply = llmReply || (isEn
+      ? `Got it! With weight set to ${newWeight} kg and goal set to ${goalLabels[newGoal] || newGoal}, your daily target recalculates to ${afterTargets.targetCal} kcal (${afterTargets.targetProtein}g protein). Apply this update across your profile and nutrition targets?`
+      : `收到！已為您完成重算：體重更新為 ${newWeight} 公斤、目標調整為【${goalLabels[newGoal] || newGoal}】後，每日熱量目標將調整為 ${afterTargets.targetCal} kcal（蛋白質 ${afterTargets.targetProtein} 克）。確認一次套用到個人設定與飲食目標嗎？`);
 
     return {
       agent: 'SupervisorAgent',
       reply,
-      mcpTitle: '檔案更新 × 全 App 重算預覽',
+      mcpTitle: isEn ? 'Profile × TDEE Sync Preview' : '檔案更新 × 全 App 重算預覽',
       mcpAction: `${newWeight}kg · ${goalLabels[newGoal]} → ${afterTargets.targetCal} kcal / ${afterTargets.targetProtein}g`,
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: '語意解析體重與訓練目標變更參數' },
-        { roleKey: 'nutrition', agentLabel: '營養顧問', text: `重算 TDEE 與巨量營養目標：${beforeTargets.targetCal} → ${afterTargets.targetCal} kcal` },
-        { roleKey: 'training', agentLabel: '訓練顧問', text: `準備同步設定頁檔案與推薦課表策略（${goalLabels[newGoal]}）` }
+        { roleKey: 'router', agentLabel: isEn ? 'Intent' : '需求解析', text: isEn ? 'Parsed weight & goal update parameters' : '語意解析體重與訓練目標變更參數' },
+        { roleKey: 'nutrition', agentLabel: isEn ? 'Diet' : '營養顧問', text: isEn ? `Recalculated TDEE: ${beforeTargets.targetCal} → ${afterTargets.targetCal} kcal` : `重算 TDEE 與巨量營養目標：${beforeTargets.targetCal} → ${afterTargets.targetCal} kcal` },
+        { roleKey: 'training', agentLabel: isEn ? 'Training' : '訓練顧問', text: isEn ? `Ready to sync profile & routine focus (${goalLabels[newGoal]})` : `準備同步設定頁檔案與推薦課表策略（${goalLabels[newGoal]}）` }
       ]
     };
   },
@@ -26647,12 +26800,16 @@ const HoldOnAiCoach = {
       }
     });
 
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const customExercises = this._cloneRoutineExercisesForSession(
       (targetRoutine.exercises || []).slice(0, maxExercises),
       { swapMap, maxWorkingSets, restTime: restSeconds }
     );
-    const labelSuffix = ap.customLabel ? String(ap.customLabel).trim() : (shortTime ? `${timeMin || 30}分鐘快操版` : '器材替代版');
-    const customName = `${targetRoutine.name}（${labelSuffix}）`;
+    const labelSuffix = ap.customLabel
+      ? String(ap.customLabel).trim()
+      : (shortTime ? (isEn ? `${timeMin || 30}m Express` : `${timeMin || 30}分鐘快操版`) : (isEn ? 'Equipment Swap' : '器材替代版'));
+    const baseTName = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(targetRoutine.name) : targetRoutine.name;
+    const customName = isEn ? `${baseTName} (${labelSuffix})` : `${targetRoutine.name}（${labelSuffix}）`;
 
     this.setPendingAction({
       type: 'START_CUSTOMIZED_WORKOUT',
@@ -26661,41 +26818,49 @@ const HoldOnAiCoach = {
       payload: { routineName: customName, exercises: customExercises }
     });
 
+    const trSwapNotes = isEn && typeof HoldOnI18n !== 'undefined' ? swapNotes.map(n => HoldOnI18n.tr(n)) : swapNotes;
     const badges = [
-      shortTime ? `休息 ${restSeconds}s · 精簡 ${maxWorkingSets || 2} 組` : (restSeconds !== (targetRoutine.restTime || 120) ? `休息 ${restSeconds}s` : ''),
-      ...swapNotes
+      shortTime ? (isEn ? `Rest ${restSeconds}s · ${maxWorkingSets || 2} sets` : `休息 ${restSeconds}s · 精簡 ${maxWorkingSets || 2} 組`) : (restSeconds !== (targetRoutine.restTime || 120) ? (isEn ? `Rest ${restSeconds}s` : `休息 ${restSeconds}s`) : ''),
+      ...trSwapNotes
     ].filter(Boolean);
 
-    const exChips = customExercises.map(ex => `<span style="padding:3px 8px;border-radius:999px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.28);color:#bae6fd;font-size:0.72rem;">${this.escapeTraceHtml(ex.name.split(' (')[0])} <strong>${ex.sets.length}組</strong></span>`).join('');
+    const exChips = customExercises.map(ex => {
+      const rawEx = ex.name.split(' (')[0];
+      const dispEx = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(rawEx) : rawEx;
+      return `<span style="padding:3px 8px;border-radius:999px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.28);color:#bae6fd;font-size:0.72rem;">${this.escapeTraceHtml(dispEx)} <strong>${ex.sets.length}${isEn ? ' sets' : '組'}</strong></span>`;
+    }).join('');
 
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(56,189,248,0.34);">
-        <div style="font-size:0.76rem;font-weight:800;color:#38bdf8;margin-bottom:5px;">當日臨時客製預覽（不影響常駐課表）</div>
-        <div style="font-size:0.75rem;color:#cbd5e1;margin-bottom:7px;">${this.escapeTraceHtml(badges.join(' · ') || '已依現場條件動態調整')}</div>
+        <div style="font-size:0.76rem;font-weight:800;color:#38bdf8;margin-bottom:5px;">${isEn ? 'Custom Session Preview (saved routines unchanged)' : '當日臨時客製預覽（不影響常駐課表）'}</div>
+        <div style="font-size:0.75rem;color:#cbd5e1;margin-bottom:7px;">${this.escapeTraceHtml(badges.join(' · ') || (isEn ? 'Adapted dynamically for today' : '已依現場條件動態調整'))}</div>
         <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;">${exChips}</div>
         <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#0284c7,#38bdf8);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          ⚡ 以臨時客製版立即開始訓練
+          ${isEn ? '⚡ Start Custom Session Now' : '⚡ 以臨時客製版立即開始訓練'}
         </button>
       </div>
     `;
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
-    const reply = llmReply || `沒問題！已為您臨時調整出【${customName}】（${badges.join('、') || '已調整'}），原本的常駐課表不會被覆蓋。要依照這個調整版立即開始訓練嗎？`;
+    const reply = llmReply || (isEn
+      ? `All set! Built "${customName}" (${badges.join(', ') || 'adapted'}) without modifying your saved routine. Want to start this custom session now?`
+      : `沒問題！已為您臨時調整出【${customName}】（${badges.join('、') || '已調整'}），原本的常駐課表不會被覆蓋。要依照這個調整版立即開始訓練嗎？`);
 
     return {
       agent: 'TrainingAgent',
       reply,
-      mcpTitle: '臨時客製課表預覽',
-      mcpAction: badges.join(' · ') || '已完成客製替換',
+      mcpTitle: isEn ? 'Custom Session Preview' : '臨時客製課表預覽',
+      mcpAction: badges.join(' · ') || (isEn ? 'Adapted for today' : '已完成客製替換'),
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: `動態解析時間／器材條件（${avoidEquipSet.size > 0 ? '避開 ' + [...avoidEquipSet].join(',') : '節奏縮短'}）` },
-        { roleKey: 'training', agentLabel: '訓練顧問', text: `生成臨時版本【${customName}】：${badges.join('、')}` }
+        { roleKey: 'router', agentLabel: isEn ? 'Intent' : '需求解析', text: isEn ? `Parsed time/equipment constraints (${avoidEquipSet.size > 0 ? 'avoid ' + [...avoidEquipSet].join(',') : 'express tempo'})` : `動態解析時間／器材條件（${avoidEquipSet.size > 0 ? '避開 ' + [...avoidEquipSet].join(',') : '節奏縮短'}）` },
+        { roleKey: 'training', agentLabel: isEn ? 'Training' : '訓練顧問', text: isEn ? `Built custom session "${customName}"` : `生成臨時版本【${customName}】：${badges.join('、')}` }
       ]
     };
   },
 
   executeStoreGearWorkflow(userInput = '', routing = {}) {
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const t = String(userInput || '');
     const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
     const validGearIds = new Set(['gear_wrist_wraps', 'gear_lifting_straps', 'gear_knee_sleeves', 'gear_lifting_belt']);
@@ -26703,21 +26868,37 @@ const HoldOnAiCoach = {
     let gearId = validGearIds.has(ap.gearId) ? ap.gearId : '';
     let formTip = (typeof ap.formTip === 'string' && ap.formTip.trim()) ? ap.formTip.trim() : '';
     if (!gearId) {
-      if (/(?:握力|甩手|滑手|拉背|硬舉|划船|助力帶|拉力帶|strap)/i.test(t)) gearId = 'gear_lifting_straps';
+      if (/(?:握力|甩手|滑手|拉背|硬舉|划船|助力帶|拉力帶|strap|grip)/i.test(t)) gearId = 'gear_lifting_straps';
       else if (/(?:膝|深蹲|腿推|護膝|knee)/i.test(t)) gearId = 'gear_knee_sleeves';
-      else if (/(?:腰|背痛|腹壓|腰帶|belt)/i.test(t)) gearId = 'gear_lifting_belt';
+      else if (/(?:腰|背痛|腹壓|腰帶|belt|lower\s*back)/i.test(t)) gearId = 'gear_lifting_belt';
       else gearId = 'gear_wrist_wraps';
     }
     if (!formTip) {
-      if (gearId === 'gear_lifting_straps') formTip = '拉背時想像手肘向後帶動而非用手掌死抓，搭配助力帶可把前臂疲勞降到最低。';
-      else if (gearId === 'gear_knee_sleeves') formTip = '下蹲時留意膝蓋順著第二、三腳趾方向推出，避免內扣剪力。';
-      else if (gearId === 'gear_lifting_belt') formTip = '起槓前先做 360 度腹式吸氣撐緊核心再鎖住腰椎。';
-      else formTip = '推舉時確保拳眼朝天、槓鈴落在掌根而非指節處，避免腕關節過度後仰。';
+      if (gearId === 'gear_lifting_straps') {
+        formTip = isEn
+          ? 'Lead the pull with your elbows rather than gripping maximally with your fingers; straps help take forearm fatigue out of back work.'
+          : '拉背時想像手肘向後帶動而非用手掌死抓，搭配助力帶可把前臂疲勞降到最低。';
+      } else if (gearId === 'gear_knee_sleeves') {
+        formTip = isEn
+          ? 'Track your knees smoothly over your 2nd and 3rd toes on the descent to avoid inward valgus shear.'
+          : '下蹲時留意膝蓋順著第二、三腳趾方向推出，避免內扣剪力。';
+      } else if (gearId === 'gear_lifting_belt') {
+        formTip = isEn
+          ? 'Take a 360-degree diaphragmatic breath into the belt and brace your core hard before unracking.'
+          : '起槓前先做 360 度腹式吸氣撐緊核心再鎖住腰椎。';
+      } else {
+        formTip = isEn
+          ? 'Keep knuckles pointed toward the ceiling with the bar stacked over the heel of your palm instead of letting your wrists extend.'
+          : '推舉時確保拳眼朝天、槓鈴落在掌根而非指節處，避免腕關節過度後仰。';
+      }
     }
 
-    const gear = (typeof HoldOnStoreEngine !== 'undefined' && Array.isArray(HoldOnStoreEngine.GEAR_ITEMS))
+    const rawGear = (typeof HoldOnStoreEngine !== 'undefined' && Array.isArray(HoldOnStoreEngine.GEAR_ITEMS))
       ? (HoldOnStoreEngine.GEAR_ITEMS.find(g => g.id === gearId) || HoldOnStoreEngine.GEAR_ITEMS[0])
       : { id: gearId, name: 'Reply 硬質穩定護腕', tag: '推舉必備', desc: '加壓鎖定腕關節中立位', price: 'NT$ 480' };
+    const gear = (isEn && typeof HoldOnI18n !== 'undefined')
+      ? { ...rawGear, name: HoldOnI18n.tr(rawGear.name), tag: HoldOnI18n.tr(rawGear.tag), desc: HoldOnI18n.tr(rawGear.desc) }
+      : rawGear;
 
     this.setPendingAction({
       type: 'OPEN_STORE_GEAR',
@@ -26734,24 +26915,26 @@ const HoldOnAiCoach = {
         <div style="font-size:0.86rem;font-weight:800;color:#f8fafc;margin-bottom:4px;">${this.escapeTraceHtml(gear.name)}</div>
         <div style="font-size:0.73rem;color:#94a3b8;margin-bottom:10px;">${this.escapeTraceHtml(gear.desc)}</div>
         <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#2563eb,#06b6d4);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          🛍️ 前往商店查看並標示此護具
+          ${isEn ? '🛍️ View & Highlight Gear in Store' : '🛍️ 前往商店查看並標示此護具'}
         </button>
       </div>
     `;
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
-    const reply = llmReply || `發力上請先留意：${formTip} 護具方面最適合您的是【${gear.name}】（${gear.price}），可有效降低關節或握力過早疲勞。需要帶您前往商店查看這項護具嗎？`;
+    const reply = llmReply || (isEn
+      ? `First check your cue: ${formTip} For gear support, "${gear.name}" (${gear.price}) fits this issue best. Want me to open Store and highlight it for you?`
+      : `發力上請先留意：${formTip} 護具方面最適合您的是【${gear.name}】（${gear.price}），可有效降低關節或握力過早疲勞。需要帶您前往商店查看這項護具嗎？`);
 
     return {
       agent: 'SupervisorAgent',
       reply,
-      mcpTitle: '安全護航 × 護具精準配對',
-      mcpAction: `已配對【${gear.name}】· 等待確認跳轉商店`,
+      mcpTitle: isEn ? 'Form Cue × Gear Match' : '安全護航 × 護具精準配對',
+      mcpAction: isEn ? `Matched "${gear.name}" · Awaiting store navigation` : `已配對【${gear.name}】· 等待確認跳轉商店`,
       customHtml,
       thinkingSteps: [
-        { roleKey: 'router', agentLabel: '需求解析', text: '語意識別訓練痛點／護具商店配對需求' },
-        { roleKey: 'recovery', agentLabel: '安全指導', text: formTip },
-        { roleKey: 'training', agentLabel: '裝備配對', text: `配對商店護具【${gear.name}】（${gear.price}）` }
+        { roleKey: 'router', agentLabel: isEn ? 'Intent' : '需求解析', text: isEn ? 'Identified form cue & gear pairing request' : '語意識別訓練痛點／護具商店配對需求' },
+        { roleKey: 'recovery', agentLabel: isEn ? 'Safety' : '安全指導', text: formTip },
+        { roleKey: 'training', agentLabel: isEn ? 'Gear' : '裝備配對', text: isEn ? `Matched "${gear.name}" (${gear.price})` : `配對商店護具【${gear.name}】（${gear.price}）` }
       ]
     };
   },
@@ -26764,6 +26947,7 @@ const HoldOnAiCoach = {
       return this.confirmAndStartPendingRoutine(userInput, fromButton);
     }
 
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const ptype = pending.type;
     const payload = pending.payload || {};
     const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
@@ -26773,27 +26957,31 @@ const HoldOnAiCoach = {
 
     if (ptype === 'FINISH_WORKOUT_AND_NUTRITION') {
       const fin = (typeof finishWorkout === 'function') ? finishWorkout(true, { suppressModal: true }) : null;
-      const recMeal = this.executeNutritionRecommendWorkflow(userInput || '補充蛋白質建議', {});
+      const recMeal = this.executeNutritionRecommendWorkflow(userInput || (isEn ? 'Post-workout protein suggestions' : '補充蛋白質建議'), {});
       const savedText = (fin && fin.saved)
-        ? `已為您儲存本次訓練（共 ${fin.completedSets} 組 · ${Math.round(fin.totalVolume)} kg）！`
-        : '已結束本節訓練！';
+        ? (isEn
+            ? `Saved your workout (${fin.completedSets} sets · ${Math.round(fin.totalVolume)} kg)! `
+            : `已為您儲存本次訓練（共 ${fin.completedSets} 組 · ${Math.round(fin.totalVolume)} kg）！`)
+        : (isEn ? 'Workout ended! ' : '已結束本節訓練！');
       resObj = {
         agent: 'NutritionAgent',
         reply: `${savedText}${recMeal.reply}`,
-        mcpTitle: '訓練存檔 ✓ × 飲食補蛋白推薦',
-        mcpAction: `訓練已入庫並切換飲食頁（蛋白尚缺 ${this.buildRecommendedMealOptions().gapP}g）`,
+        mcpTitle: isEn ? 'Workout Saved ✓ × Protein Pick' : '訓練存檔 ✓ × 飲食補蛋白推薦',
+        mcpAction: isEn
+          ? `Workout saved & switched to Diet (${this.buildRecommendedMealOptions().gapP}g protein left)`
+          : `訓練已入庫並切換飲食頁（蛋白尚缺 ${this.buildRecommendedMealOptions().gapP}g）`,
         customHtml: recMeal.customHtml,
         thinkingSteps: [
-          { roleKey: 'router', agentLabel: '確認意圖', text: '確認結束訓練並銜接營養頁推薦' },
-          { roleKey: 'training', agentLabel: '訓練存檔', text: savedText },
-          { roleKey: 'nutrition', agentLabel: '營養顧問', text: '已跳轉飲食頁並準備 2 組訓後高蛋白方案（可接續點選記帳）' }
+          { roleKey: 'router', agentLabel: isEn ? 'Confirmed' : '確認意圖', text: isEn ? 'Confirmed workout finish & nutrition handoff' : '確認結束訓練並銜接營養頁推薦' },
+          { roleKey: 'training', agentLabel: isEn ? 'Saved' : '訓練存檔', text: savedText },
+          { roleKey: 'nutrition', agentLabel: isEn ? 'Diet' : '營養顧問', text: isEn ? 'Switched to Diet tab with 2 high-protein options' : '已跳轉飲食頁並準備 2 組訓後高蛋白方案（可接續點選記帳）' }
         ]
       };
     } else if (ptype === 'LOG_RECOMMENDED_MEAL') {
       const opts = Array.isArray(payload.options) && payload.options.length > 0 ? payload.options : this.buildRecommendedMealOptions().options;
       const llmIdx = (ap.selectedOptionIndex === 0 || ap.selectedOptionIndex === 1) ? ap.selectedOptionIndex : null;
       const effIdx = (optionIdx !== null && optionIdx !== undefined) ? optionIdx : llmIdx;
-      const pickB = effIdx === 1 || (effIdx === null && /(?:方案\s*b|第二|第\s*2|優格|乳清)/i.test(userInput || ''));
+      const pickB = effIdx === 1 || (effIdx === null && /(?:方案\s*b|option\s*b|second|第二|第\s*2|優格|乳清)/i.test(userInput || ''));
       const chosen = pickB && opts[1] ? opts[1] : opts[0];
       const logged = HoldOnMcpTools.log_nutrition_entry({
         foodName: chosen.foodName,
@@ -26807,19 +26995,21 @@ const HoldOnAiCoach = {
       if (typeof HoldOnNutritionEngine !== 'undefined') HoldOnNutritionEngine.renderNutritionPage();
       const newSum = HoldOnMcpTools.get_nutrition_summary();
       const newGapP = Math.max(0, (newSum.macros?.protein?.target || 140) - (newSum.macros?.protein?.consumed || 0));
-      const reply = `記錄完成！已將【${chosen.foodName}】（${chosen.calories} kcal／蛋白質 ${chosen.protein}g）存入今日飲食表，目前蛋白質尚缺 ${newGapP} 克！`;
+      const reply = isEn
+        ? `Logged "${chosen.foodName}" (${chosen.calories} kcal / ${chosen.protein}g protein) to today's diet log. Remaining protein target: ${newGapP}g!`
+        : `記錄完成！已將【${chosen.foodName}】（${chosen.calories} kcal／蛋白質 ${chosen.protein}g）存入今日飲食表，目前蛋白質尚缺 ${newGapP} 克！`;
       resObj = {
         agent: 'NutritionAgent',
         reply,
-        mcpTitle: '飲食記帳完成 ✓',
-        mcpAction: logged.message,
+        mcpTitle: isEn ? 'Meal Logged ✓' : '飲食記帳完成 ✓',
+        mcpAction: isEn ? `Logged ${chosen.foodName} (${chosen.protein}g protein)` : logged.message,
         thinkingSteps: [
-          { roleKey: 'router', agentLabel: '確認意圖', text: `確認寫入 ${chosen.label || '推薦餐食'}` },
-          { roleKey: 'nutrition', agentLabel: '飲食資料庫', text: `已記帳 ${chosen.foodName}（+${chosen.protein}g 蛋白），缺口降為 ${newGapP}g` }
+          { roleKey: 'router', agentLabel: isEn ? 'Confirmed' : '確認意圖', text: isEn ? `Confirmed logging ${chosen.label || 'meal'}` : `確認寫入 ${chosen.label || '推薦餐食'}` },
+          { roleKey: 'nutrition', agentLabel: isEn ? 'Diet' : '飲食資料庫', text: isEn ? `Added ${chosen.foodName} (+${chosen.protein}g protein), ${newGapP}g left` : `已記帳 ${chosen.foodName}（+${chosen.protein}g 蛋白），缺口降為 ${newGapP}g` }
         ]
       };
     } else if (ptype === 'START_DELOAD_WORKOUT' || ptype === 'START_CUSTOMIZED_WORKOUT') {
-      const rName = payload.routineName || pending.title || '客製訓練課表';
+      const rName = payload.routineName || pending.title || (isEn ? 'Custom Workout' : '客製訓練課表');
       const exs = Array.isArray(payload.exercises) ? payload.exercises : [];
       if (typeof startNewWorkout === 'function') startNewWorkout(rName, exs);
       setTimeout(() => {
@@ -26827,15 +27017,19 @@ const HoldOnAiCoach = {
           CoachChatBottomSheet.close();
         }
       }, 650);
-      const reply = `沒問題，馬上開始！已為您啟動【${rName}】，請依照調整後的組數與休息節奏安心開始訓練！`;
+      const reply = isEn
+        ? `Let's get started! Launching "${rName}" with your adjusted sets and rest tempo.`
+        : `沒問題，馬上開始！已為您啟動【${rName}】，請依照調整後的組數與休息節奏安心開始訓練！`;
       resObj = {
         agent: 'TrainingAgent',
         reply,
-        mcpTitle: ptype === 'START_DELOAD_WORKOUT' ? '減量恢復版已啟動 ✓' : '客製課表已啟動 ✓',
-        mcpAction: `已啟動【${rName}】✓`,
+        mcpTitle: ptype === 'START_DELOAD_WORKOUT'
+          ? (isEn ? 'Light Recovery Session Started ✓' : '減量恢復版已啟動 ✓')
+          : (isEn ? 'Custom Session Started ✓' : '客製課表已啟動 ✓'),
+        mcpAction: isEn ? `Started "${rName}" ✓` : `已啟動【${rName}】✓`,
         thinkingSteps: [
-          { roleKey: 'router', agentLabel: '確認意圖', text: '學員確認以調整版本開練' },
-          { roleKey: 'training', agentLabel: '訓練啟動', text: `已載入【${rName}】並開啟計時器` }
+          { roleKey: 'router', agentLabel: isEn ? 'Confirmed' : '確認意圖', text: isEn ? 'Confirmed starting adapted workout' : '學員確認以調整版本開練' },
+          { roleKey: 'training', agentLabel: isEn ? 'Training' : '訓練啟動', text: isEn ? `Loaded "${rName}" & started session clock` : `已載入【${rName}】並開啟計時器` }
         ]
       };
     } else if (ptype === 'APPLY_PROFILE_UPDATE') {
@@ -26863,22 +27057,24 @@ const HoldOnAiCoach = {
       }
       const afterCal = payload.afterTargets?.targetCal || HoldOnNutritionEngine.calculateUserTargets().targetCal;
       const afterPro = payload.afterTargets?.targetProtein || HoldOnNutritionEngine.calculateUserTargets().targetProtein;
-      const reply = `已完成全系統同步更新！體重設定為 ${payload.newWeight} 公斤，每日目標已重新計算為 ${afterCal} kcal（蛋白質 ${afterPro} 克），並已切換至飲食頁面呈現最新配額！`;
+      const reply = isEn
+        ? `All synced! Weight updated to ${payload.newWeight} kg and daily targets recalculated to ${afterCal} kcal (${afterPro}g protein) on your Nutrition page.`
+        : `已完成全系統同步更新！體重設定為 ${payload.newWeight} 公斤，每日目標已重新計算為 ${afterCal} kcal（蛋白質 ${afterPro} 克），並已切換至飲食頁面呈現最新配額！`;
       resObj = {
         agent: 'SupervisorAgent',
         reply,
-        mcpTitle: '檔案 × 營養全同步完成 ✓',
-        mcpAction: `已更新體重 ${payload.newWeight}kg · 每日 ${afterCal} kcal / ${afterPro}g`,
+        mcpTitle: isEn ? 'Profile × Macros Synced ✓' : '檔案 × 營養全同步完成 ✓',
+        mcpAction: isEn ? `Updated ${payload.newWeight}kg · ${afterCal} kcal / ${afterPro}g` : `已更新體重 ${payload.newWeight}kg · 每日 ${afterCal} kcal / ${afterPro}g`,
         thinkingSteps: [
-          { roleKey: 'router', agentLabel: '確認意圖', text: '確認套用個人體重與目標變更' },
-          { roleKey: 'nutrition', agentLabel: '飲食重算', text: `已重繪飲食頁目標（${afterCal} kcal / 蛋白 ${afterPro}g）` },
-          { roleKey: 'training', agentLabel: '設定同步', text: '已更新個人檔案與推薦課表對應目標' }
+          { roleKey: 'router', agentLabel: isEn ? 'Confirmed' : '確認意圖', text: isEn ? 'Confirmed weight & goal sync' : '確認套用個人體重與目標變更' },
+          { roleKey: 'nutrition', agentLabel: isEn ? 'Diet' : '飲食重算', text: isEn ? `Updated macro targets (${afterCal} kcal / ${afterPro}g protein)` : `已重繪飲食頁目標（${afterCal} kcal / 蛋白 ${afterPro}g）` },
+          { roleKey: 'training', agentLabel: isEn ? 'Profile' : '設定同步', text: isEn ? 'Synced profile & routine preferences' : '已更新個人檔案與推薦課表對應目標' }
         ]
       };
     } else if (ptype === 'OPEN_STORE_GEAR') {
       const gId = payload.gearId || 'gear_wrist_wraps';
-      const gName = payload.gearName || '推薦訓練護具';
-      const wantAdd = Boolean(ap.addToCart) || /(?:加入|購買|加購|放進|cart|add)/i.test(userInput || '');
+      const gName = payload.gearName || (isEn ? 'Recommended Gear' : '推薦訓練護具');
+      const wantAdd = Boolean(ap.addToCart) || /(?:加入|購買|加購|放進|cart|add|save)/i.test(userInput || '');
       if (typeof HoldOnStoreEngine !== 'undefined') {
         if (wantAdd) HoldOnStoreEngine.toggleGearSaved(gId, true);
         HoldOnStoreEngine.focusGear(gId);
@@ -26890,15 +27086,17 @@ const HoldOnAiCoach = {
           CoachChatBottomSheet.close();
         }
       }, 650);
-      const reply = `已帶您前往商店並標示【${gName}】${wantAdd ? '，同時已加入您的裝備清單' : '，點擊「加入清單」即可保存'}！`;
+      const reply = isEn
+        ? `Opened Store and highlighted "${gName}"${wantAdd ? ' and added it to your gear list' : ' — tap Add to Gear anytime to save it'}!`
+        : `已帶您前往商店並標示【${gName}】${wantAdd ? '，同時已加入您的裝備清單' : '，點擊「加入清單」即可保存'}！`;
       resObj = {
         agent: 'SupervisorAgent',
         reply,
-        mcpTitle: '商店護具定位完成 ✓',
-        mcpAction: `已開啟商店並聚焦【${gName}】`,
+        mcpTitle: isEn ? 'Store Gear Highlighted ✓' : '商店護具定位完成 ✓',
+        mcpAction: isEn ? `Opened Store & highlighted "${gName}"` : `已開啟商店並聚焦【${gName}】`,
         thinkingSteps: [
-          { roleKey: 'router', agentLabel: '確認意圖', text: '確認前往商店查看護具' },
-          { roleKey: 'training', agentLabel: '商店導覽', text: `已跳轉商店分頁並高亮【${gName}】` }
+          { roleKey: 'router', agentLabel: isEn ? 'Confirmed' : '確認意圖', text: isEn ? 'Confirmed navigating to Store gear' : '確認前往商店查看護具' },
+          { roleKey: 'training', agentLabel: isEn ? 'Store' : '商店導覽', text: isEn ? `Switched to Store & highlighted "${gName}"` : `已跳轉商店分頁並高亮【${gName}】` }
         ]
       };
     }
@@ -28699,22 +28897,32 @@ const CoachChatBottomSheet = {
       ? HoldOnVoiceEngine.getMappedQwenVoice()
       : { displayName: '小喬', lang: 'zh' });
     if (this.personaEl) {
-      this.personaEl.textContent = mapped.lang === 'en'
-        ? `Coach ${mapped.displayName}`
+      const isEnUi = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn()) || mapped.lang === 'en';
+      this.personaEl.textContent = isEnUi
+        ? `${mapped.displayName} · Personal Coach`
         : `${mapped.displayName} · 私人教練`;
     }
   },
 
   syncStateLabel(orbState) {
     if (!this.stateBadgeEl) return;
-    const labels = {
-      IDLE: '即時課表連動',
-      LISTENING: '語音聆聽中',
-      SINGLE_THINKING: '理解指令中',
-      MULTI_AI_SYNC: '雙教練會診同步中',
-      SPEAKING: '語音播報中'
-    };
-    this.stateBadgeEl.textContent = labels[orbState] || '即時課表連動';
+    const isEnUi = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    const labels = isEnUi
+      ? {
+          IDLE: 'Live Routine Sync',
+          LISTENING: 'Listening...',
+          SINGLE_THINKING: 'Understanding...',
+          MULTI_AI_SYNC: 'Dual-Coach Syncing...',
+          SPEAKING: 'Speaking...'
+        }
+      : {
+          IDLE: '即時課表連動',
+          LISTENING: '語音聆聽中',
+          SINGLE_THINKING: '理解指令中',
+          MULTI_AI_SYNC: '雙教練會診同步中',
+          SPEAKING: '語音播報中'
+        };
+    this.stateBadgeEl.textContent = labels[orbState] || (isEnUi ? 'Live Routine Sync' : '即時課表連動');
   },
 
   updateLiveBanner(orbState, text) {
@@ -28816,6 +29024,16 @@ function saveAiCoachSettings() {
 
 function sendGymPrompt(text) {
   HoldOnAiCoach.processUserMessage(text);
+}
+
+function sendLocalizedGymPrompt(zhText, enText) {
+  const isEn = typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn();
+  HoldOnAiCoach.processUserMessage(isEn ? enText : zhText);
+}
+
+function sendLocalizedHandsFreePrompt(zhText, enText) {
+  const isEn = typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn();
+  HoldOnAiCoach.processUserMessage(isEn ? enText : zhText);
 }
 
 function sendUserChatMessage() {
@@ -29405,9 +29623,618 @@ const HoldOnStoreEngine = {
   }
 };
 
+const HoldOnI18n = {
+  STORAGE_KEY: 'holdon_ui_lang',
+  _observer: null,
+  _applyRaf: 0,
+  _isApplying: false,
+
+  EXACT_MAP: {
+    // Header & Dock & Bottom Nav
+    '完成訓練': 'Finish',
+    '登入 / 註冊': 'Sign In',
+    '切換語言 / Switch Language': 'Switch Language / 切換語言',
+    '帳號與個人設定': 'Account & Settings',
+    '設定': 'Settings',
+    '⏱️ 組間休息': '⏱️ Rest Timer',
+    '(建議 2:00)': '(Rec 2:00)',
+    '跳過 ›': 'Skip ›',
+    '記錄': 'Records',
+    '飲食': 'Diet',
+    '訓練': 'Train',
+    '休息': 'Recovery',
+    '商店': 'Store',
+
+    // Workout Hub & Active Workout
+    'TRAINING · 訓練中樞': 'TRAINING · HUB',
+    '今日訓練': "Today's Training",
+    '空白訓練': 'Empty Workout',
+    '自由新增動作，立即開練': 'Add exercises freely and start right away',
+    '我的課表': 'My Routines',
+    '+ 新增課表': '+ New Routine',
+    'IN SESSION · 訓練進行中': 'IN SESSION · ACTIVE',
+    '自由訓練': 'Freestyle Session',
+    '放棄訓練': 'Discard',
+    '總容量': 'Volume',
+    '完成組數': 'Sets Done',
+    '1RM 預估': 'Est. 1RM',
+    '✓ 這組做完': '✓ Set Done',
+    '⇄ 換動作': '⇄ Swap',
+    '＋ 加一組': '+ Add Set',
+    '跳過休息 ›': 'Skip Rest ›',
+    '+ 新增動作': '+ Add Exercise',
+    '開始訓練': 'Start Workout',
+    '+ 開始訓練': '+ Start Workout',
+    '編輯': 'Edit',
+    '編輯課表': 'Edit Routine',
+    '複製': 'Duplicate',
+    '刪除': 'Delete',
+    '新增訓練課表': 'New Routine',
+    '建立訓練課表': 'Build Routine',
+    '選擇訓練動作': 'Choose Exercise',
+    '✨ 建立自訂動作': '✨ Create Custom Exercise',
+    '更換配件 / 把手': 'Change Attachment',
+    '🎯 運動科學推薦課表套組': '🎯 Science-Backed Program Splits',
+
+    // Records & Calendar
+    'JOURNAL · 全維度日誌': 'JOURNAL · DAILY LOG',
+    '生活紀錄': 'Records',
+    '今天': 'Today',
+    '今日': 'Today',
+    '點擊任一日期，快速檢視訓練、飲食與睡眠恢復': 'Tap any date to inspect workouts, nutrition & recovery',
+    '飲食達標': 'Diet Goal',
+    '睡眠 ≥7h': 'Sleep ≥7h',
+    '恢復': 'Recovery',
+    '當日無訓練紀錄': 'No workout logged',
+    '當日無飲食紀錄': 'No meals logged',
+    '當日尚無恢復打卡': 'No recovery check-in',
+
+    // Nutrition
+    'NUTRITION · 熱量與宏量營養': 'NUTRITION · CALORIES & MACROS',
+    '飲食紀錄': 'Nutrition Log',
+    '+ 手動輸入': '+ Quick Log',
+    '+ 記錄飲食': '+ Log Meal',
+    '回今天': 'Today',
+    '前一天': 'Prev Day',
+    '選擇日期': 'Pick Date',
+    '後一天': 'Next Day',
+    '已攝取 /': 'Consumed /',
+    '每日熱量目標': 'Daily Calorie Target',
+    '蛋白質': 'Protein',
+    '碳水': 'Carbs',
+    '脂肪': 'Fat',
+    '拍下餐點，即時算出熱量與蛋白質': 'Snap a meal to estimate calories & protein',
+    '支援便當、超商外食與自煮餐盤自動拆解': 'Supports bento, convenience store & home-cooked meals',
+    '拍照辨識': 'Take Photo',
+    '相簿上傳': 'Upload Photo',
+    '拍下第一餐，即時估算熱量與蛋白質。': 'Snap your first meal to estimate calories and protein.',
+    '今日餐點': "Today's Meals",
+    '餐點分析': 'Meal Analysis',
+    '手動補登餐點': 'Manual Meal Log',
+    '📅 選擇飲食記錄日期': '📅 Select Diet Date',
+
+    // Recovery
+    'RECOVERY · 負荷與恢復': 'RECOVERY · LOAD & READINESS',
+    '身體準備度': 'Readiness',
+    '今日準備度': "Today's Readiness",
+    '狀態極佳 · 可衝擊 PR': 'Peak State · Ready for PRs',
+    '恢復充沛，適合重訓': 'Well recovered for heavy lifting',
+    '昨晚睡眠': "Last Night's Sleep",
+    '訓練負荷比': 'Acute:Chronic Load',
+    '受傷風險': 'Injury Risk',
+    '極低': 'Low',
+    '偏高': 'Elevated',
+    '中等': 'Moderate',
+    '睡眠與狀態打卡': 'Sleep & Check-in',
+    '同步至日曆': 'Synced to Calendar',
+    '小時': 'hrs',
+    '恢復品質': 'Recovery Quality',
+    '疲憊': 'Exhausted',
+    '淺眠': 'Light',
+    '普通': 'Fair',
+    '熟睡': 'Deep',
+    '充沛': 'Energized',
+    '儲存並重算準備度': 'Save & Recalculate',
+    '肌群恢復狀態': 'Muscle Recovery',
+    '正面': 'Front',
+    '背面': 'Back',
+    '點擊部位查看修復進度與訓練建議': 'Tap a muscle group to check recovery & cues',
+    '+ 10 秒快速打卡 ›': '+ 10s Check-in ›',
+
+    // Store
+    'MEMBERSHIP · 方案與專項擴充': 'MEMBERSHIP · PLANS & GEAR',
+    '會員方案與商店': 'Plans & Store',
+    '依訓練需求切換方案，比較完整功能差別': 'Compare plans or browse AI-matched training gear',
+    '年付省31%': 'Annual -31%',
+    '月付': 'Monthly',
+    '解鎖雙教練會診、免動手語音改重與無限課表空間': 'Unlock dual-coach sync, hands-free voice edits & unlimited routines',
+    '使用中': 'Active',
+    '推薦': 'Best Value',
+    '永久免費': 'Free Forever',
+    '/ 月（年付優惠）': '/ mo (annual)',
+    '/ 月': '/ mo',
+    '目前使用中方案': 'Current Plan',
+    '切回免費方案': 'Switch to Free',
+    '入門體驗': 'Starter',
+    'Starter 免費版': 'Starter Free',
+    '適合建立日常重量紀錄與基礎飲水熱量追蹤': 'Great for daily workout logs and basic macro tracking',
+    '最受歡迎': 'Most Popular',
+    'Pro 智能教練版': 'Pro AI Coach',
+    '解鎖 24 組科學課表套組與免動手 AI 廣東話私教': 'Unlock 24 science-backed splits & hands-free voice coaching',
+    '旗艦私教': 'Elite Coach',
+    'Elite 備賽旗艦版': 'Elite Prep & Pro',
+    '專為進階訓練者、備賽與 1 對多私人教練打造': 'Built for advanced lifters, prep & multi-client coaching',
+    '各方案功能差別對比': 'Plan Feature Comparison',
+    '已反白目前檢視欄位': 'Selected tier highlighted',
+    '功能項目': 'Feature',
+    '專項課表與語音加值': 'Specialty Packs & Voice Add-ons',
+    'Elite 會員全免': 'Free with Elite',
+    'Elite 免費含': 'Free in Elite',
+    '已解鎖': 'Unlocked',
+    '已擁有': 'Owned',
+    '加購': 'Unlock',
+    'AI 推薦訓練護具專區': 'AI-Matched Training Gear',
+    '依痛點／發力弱項智能配對': 'Matched to your form cues & weak links',
+    'AI 推薦': 'AI Pick',
+    '加入清單': 'Add to Gear',
+    '已加入 ✓': 'Saved ✓',
+    'Reply 硬質穩定護腕': 'Reply Rigid Wrist Wraps',
+    '推舉必備 · 防折腕': 'Pressing Support · Wrist Lock',
+    '加壓鎖定腕關節中立位，改善臥推、肩推折腕酸痛與細手腕推重不穩。': 'Locks wrists in neutral alignment during heavy bench & overhead presses.',
+    '高止滑防脫助力帶': 'Non-Slip Lifting Straps',
+    '拉背突破 · 防甩手': 'Pull Support · Grip Lock',
+    '消除前臂握力提早力竭限制，讓你硬舉、划船與滑輪下拉更專注背闊發力。': 'Eliminates premature grip fatigue on deadlifts, rows, and pulldowns.',
+    '7mm 支撐級護膝': '7mm Support Knee Sleeves',
+    '深蹲腿推 · 膝關節保暖': 'Squat & Leg Press · Warmth',
+    '提供底部反彈支撐感與膝關節壓力分散，減少大重量深蹲與腿推不適。': 'Adds rebound stability and joint warmth for heavy squats & leg presses.',
+    '10mm 牛皮健力腰帶': '10mm Leather Powerlifting Belt',
+    '大重量核心腹壓': 'Heavy Compound Core Bracing',
+    '協助深蹲與硬舉建立更飽滿的 360° 腹內壓，穩定下背與腰椎。': 'Builds 360° intra-abdominal pressure to stabilize your spine on heavy lifts.',
+
+    // Store Table & Perks
+    '手動建立個人訓練課表（有限額度）': 'Custom workout routines (limited slots)',
+    '試用推薦課表庫（單日體驗匯入）': 'Sample split import (single-day trial)',
+    'AI 光球教練文字與語音提問（有限次數）': 'AI Coach text & voice Q&A (limited)',
+    '基礎飲食熱量與肌肉恢復熱力圖': 'Basic calorie log & muscle recovery heatmap',
+    '雙 AI 顧問會診與免動手語音改重加組': 'Dual-AI sync & hands-free voice set edits',
+    '自動週期化 PR 配重與多學員管理': 'Auto periodized PR loads & multi-client roster',
+    '完整解鎖 24 組（性別 × 目標 × 經歷）整套課表一鍵套用': 'One-tap access to all 24 personalized full-split programs',
+    'Floating AI 光球無限次長按對講（廣東話／國語／英文）': 'Unlimited Floating AI Orb hold-to-talk (Cantonese/Mandarin/EN)',
+    '雙 AI 即時會診（訓練顧問 × 恢復顧問安全把關）': 'Dual-AI live consult (Training × Recovery safety)',
+    '免動手語音微調（講一句自動完組、加組、改重、換動作）': 'Hands-free voice control (complete, load, add sets, swap)',
+    'AI 餐點拍照熱量辨識（每日最高 10 次）': 'AI meal photo macro estimator (up to 10/day)',
+    '神經網路教練聲線播報（每日 20 句自然人聲）': 'Neural coach voice replies (20/day)',
+    '包含 Pro 智能教練版全部功能與課表庫': 'Everything in Pro AI Coach & full routine library',
+    '自動週期化超負荷：依 PR 與疲勞度自動算重': 'Auto progressive overload from PRs & readiness',
+    'AI 餐點拍照辨識與神經網路語音播報無上限': 'Unlimited AI meal scans & neural voice replies',
+    '支援最多 5 位學員獨立檔案切換（教練管理模式）': 'Manage up to 5 isolated client profiles',
+    '進階 1RM 趨勢匯出報表與專項週期包全免費解鎖': '1RM export reports & all specialty packs included',
+    '24 組推薦課表套組': '24 Personalized Splits',
+    '有限體驗': 'Limited',
+    '整套一鍵套用': 'Full 1-Tap Import',
+    'AI 光球對講次數': 'AI Orb Voice Turns',
+    '有限次數': 'Limited',
+    '無上限': 'Unlimited',
+    '無上限 (優先)': 'Unlimited (Priority)',
+    'SenseVoice 廣東話': 'Multilingual Speech',
+    '瀏覽器基礎': 'Browser Basic',
+    'AI 多語聽寫': 'AI Cloud STT',
+    '雙 AI 顧問會診': 'Dual-AI Consult',
+    '訓練 × 恢復': 'Training × Recovery',
+    '深度會診': 'Deep Sync',
+    '免動手語音改重': 'Hands-Free Voice Control',
+    '全支援': 'Full Support',
+    'AI 餐點拍照辨識': 'AI Meal Photo Scan',
+    '10 次 / 日': '10 / day',
+    '神經網路人聲播報': 'Neural Voice Replies',
+    '系統音': 'System Voice',
+    '20 句 / 日': '20 / day',
+    '自動週期化配重': 'Auto Periodization',
+    '自動算重': 'Auto Load',
+    '獨立學員檔案數': 'Isolated Profiles',
+    '1 位': '1 profile',
+    '2 位': '2 profiles',
+    '最多 5 位': 'Up to 5',
+    '12 週蜜桃臀週期包': '12-Week Glute Program',
+    '3 階段臀推超負荷與單邊穩定進階課表': '3-phase hip thrust progression & unilateral stability',
+    '自然健美 PPL 極限包': 'Natural Bodybuilding PPL',
+    '針對胸背寬厚度與弱項部位的週期分化': 'Upper/back thickness & weak-point specialization',
+    '粵語神經語音加油包': 'Neural Voice Booster Pack',
+    '100 句額外高品質神經網路教練語音配額': '+100 extra high-clarity neural voice credits',
+    '備賽營養精算擴充包': 'Contest Prep Macro Pack',
+    '+150 次 AI 餐點拍照與外食微調建議': '+150 AI meal photo scans & dining-out swaps',
+    '當月 +150 次 AI 餐點拍照與外食微調建議': '+150 AI meal photo scans & dining-out swaps/mo',
+
+    // Settings
+    '返回': 'Back',
+    '返回上一個頁面': 'Go back',
+    '完成': 'Done',
+    '設定分類': 'Categories',
+    '帳號資料': 'Account',
+    '外觀主題': 'Appearance',
+    '字體大小': 'Text Size',
+    '語言語音': 'Language & Voice',
+    '聲音播報': 'Audio & Voice',
+    '帳號檔案': 'Profile',
+    '學員': 'Member',
+    '更新身材數據': 'Edit Body Stats',
+    '修改帳號密碼': 'Change Password',
+    '切換／註冊帳號': 'Switch / Sign Up',
+    '登出帳號': 'Log Out',
+    '檢視完整個人檔案與指標': 'View Full Profile & Metrics',
+    '隱私隔離已啟用': 'Private data isolation active',
+    '教練解鎖': 'Coach Unlock',
+    '我的偏好記憶': 'Coach Memory',
+    '尚無記憶項目': 'No saved memories yet',
+    '深色': 'Dark',
+    '淺色': 'Light',
+    '自動跟隨系統': 'System',
+    '標準': 'Default',
+    '標準 100%': 'Default 100%',
+    '大字': 'Large',
+    '特大': 'Extra Large',
+    'Reply 訓練與飲食追蹤': 'Reply Workout & Nutrition Tracker',
+    '教練語言': 'App & Coach Language',
+    '繁體中文（支援粵語輸入）': '繁體中文 (Yue / Zh)',
+    '支援聽懂廣東話與國語提問，教練一律以標準繁體中文書面語回覆': 'Switch interface, voice & AI coach between Traditional Chinese and English',
+    '語音輸入語言': 'Voice Input Language',
+    '自動（粵／國／英）': 'Auto (Yue / Zh / En)',
+    '廣東話': 'Cantonese',
+    '國語': 'Mandarin',
+    '語音辨識引擎': 'Speech Engine',
+    '自動雙引擎': 'Auto Dual',
+    'AI 伺服器聽寫': 'AI Cloud STT',
+    '瀏覽器即時': 'Browser Live',
+    'AI 伺服器支援自動偵測廣東話、普通話及英文混合語音': 'AI server auto-detects Cantonese, Mandarin & English speech',
+    '教練聲線': 'Coach Voice',
+    '女聲': 'Female',
+    '男聲': 'Male',
+    '試聽語音': 'Preview Voice',
+    '聲音與播報': 'Audio & Broadcast',
+    '語音播報': 'Voice Replies',
+    '播報音量': 'Volume',
+    '低': 'Low',
+    '高': 'High',
+    '播報語速': 'Speech Speed',
+    '音效與震動': 'SFX & Haptics',
+    '教練互動設定': 'Coach Preferences',
+    '開啟 ›': 'Open ›',
+
+    // Coach Bottom Sheet & Modal 12
+    '向下滑動關閉對話': 'Swipe down to close',
+    '教練設定': 'Coach Settings',
+    '清空對話': 'Clear Chat',
+    '關閉': 'Close',
+    '送出': 'Send',
+    '正在聆聽...': 'Listening...',
+    '點擊語音對話（也可長按光球對講）': 'Tap for voice chat (or hold orb to talk)',
+    '輸入指令（如：下組減5kg、記錄牛排...）': 'Ask coach (e.g. drop 5kg next set, log steak...)',
+    '⚡ 睡4h沒吃能深蹲嗎？': '⚡ Squat on 4h sleep?',
+    '🥵 太重了下組 -5kg': '🥵 Too heavy -5kg',
+    '🔥 太輕鬆了加重': '🔥 Too easy +weight',
+    '🚨 關節/肩膀刺痛！': '🚨 Shoulder pain!',
+    '🥗 記錄牛排 520 kcal': '🥗 Log Steak 520 kcal',
+    '🛌 睡滿 8h 打卡': '🛌 Log 8h Sleep',
+    '⏱️ 休息加到3分鐘': '⏱️ 3m Rest Timer',
+    '⚙️ 私人教練偏好設定': '⚙️ Coach Preferences',
+    '🇹🇼 普通話': '🇹🇼 中文'
+  },
+
+  REGEX_RULES: [
+    [/^共\s*(\d+)\s*個動作$/, '$1 exercises'],
+    [/^休息\s*(\d+)\s*秒$/, 'Rest $1s'],
+    [/^第\s*(\d+)\s*組$/, 'Set $1'],
+    [/^(\d+)\s*組$/, '$1 sets'],
+    [/^(\d+)\s*餐$/, '$1 meals'],
+    [/^預估容量\s*([\d,]+)\s*kg$/, 'Est. Vol $1 kg'],
+    [/^上次：(.+)$/, 'Last: $1'],
+    [/^還可攝取\s*(\d+)\s*kcal$/, '$1 kcal left'],
+    [/^已超出\s*(\d+)\s*kcal$/, '$1 kcal over'],
+    [/^準備度\s*(\d+)$/, 'Readiness $1'],
+    [/^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日$/, '$1-$2-$3'],
+    [/^(\d{4})\s*年\s*(\d{1,2})\s*月$/, '$1 / $2'],
+    [/^今天\s*·\s*(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日$/, 'Today · $1-$2-$3'],
+    [/^升級\s*(.+?)（(.+?)）$/, 'Upgrade to $1 ($2)'],
+    [/^每週\s*(\d+)\s*天/, '$1 Days/Wk']
+  ],
+
+  WEEKDAY_MAP: { '日': 'Sun', '一': 'Mon', '二': 'Tue', '三': 'Wed', '四': 'Thu', '五': 'Fri', '六': 'Sat' },
+
+  getLang() {
+    try {
+      const saved = localStorage.getItem(this.STORAGE_KEY);
+      if (saved === 'en' || saved === 'zh') return saved;
+    } catch (e) {}
+    if (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.outputLang) {
+      return HoldOnVoiceEngine.normalizeLang(HoldOnVoiceEngine.outputLang);
+    }
+    return 'zh';
+  },
+
+  isEn() {
+    return this.getLang() === 'en';
+  },
+
+  t(zh, en) {
+    return this.isEn() ? en : zh;
+  },
+
+  tr(rawText) {
+    const s = String(rawText || '');
+    if (!s || !this.isEn()) return s;
+    const trimmed = s.trim();
+    if (!trimmed) return s;
+    if (this.EXACT_MAP[trimmed]) {
+      return s.replace(trimmed, this.EXACT_MAP[trimmed]);
+    }
+    for (const [re, rep] of this.REGEX_RULES) {
+      if (re.test(trimmed)) {
+        return s.replace(trimmed, trimmed.replace(re, rep));
+      }
+    }
+    const parenEn = trimmed.match(/^[\u4e00-\u9fff\s/·\-]+\(([A-Za-z0-9\s/+\-&.,]+)\)$/);
+    if (parenEn) return parenEn[1].trim();
+
+    let out = trimmed
+      .replace(/\[(?:男|女)·(?:增肌|減脂|健康體態)·(?:新手|初學|中階|進階)\]\s*/g, '')
+      .replace(/（[^）]*）/g, (m) => {
+        if (/上下肢|推拉腿|全身/.test(m)) return '';
+        return m;
+      })
+      .replace(/^(Day\s+[A-Z0-9]+)\s*[：:]\s*(?:男|女)?(?:新手|初學|中階|進階)?(?:增肌|減脂|體態|塑形)?\s*[｜|]\s*/i, '$1: ')
+      .replace(/上肢重磅力量/g, 'Upper Heavy Strength')
+      .replace(/下肢深蹲主項/g, 'Lower Squat Primary')
+      .replace(/上肢容量與立體肩/g, 'Upper Volume & Shoulders')
+      .replace(/硬舉與單邊下肢/g, 'Deadlift & Unilateral Legs')
+      .replace(/重磅推舉胸肩/g, 'Heavy Chest & Shoulders')
+      .replace(/硬舉與背厚度/g, 'Deadlift & Back Thickness')
+      .replace(/重磅深蹲腿日/g, 'Heavy Squat Leg Day')
+      .replace(/上肢泵感與三角肌/g, 'Upper Pump & Delts')
+      .replace(/前蹲與股二頭強化/g, 'Front Squat & Hamstrings')
+      .replace(/胸推與腿推/g, 'Chest Press & Leg Press')
+      .replace(/背部與硬舉基礎/g, 'Back & Deadlift Basics')
+      .replace(/全身複合與二三頭/g, 'Full Body & Arms')
+      .replace(/胸肩三頭推日/g, 'Push (Chest, Shoulders & Triceps)')
+      .replace(/背部二頭拉日/g, 'Pull (Back & Biceps)')
+      .replace(/深蹲與下肢核心日/g, 'Legs & Core')
+      .replace(/全身黃金動作建立套組/g, 'Full-Body Foundation Split')
+      .replace(/經典推拉腿\s*3\s*日基礎套組/g, 'Classic 3-Day PPL Split')
+      .replace(/上下肢\s*4\s*日力量肌肥大套組/g, '4-Day Upper / Lower Hypertrophy')
+      .replace(/PPL \+ UL 5 日高張力超負荷套組/g, '5-Day PPL + UL Overload Split')
+      .replace(/全身代謝啟動\s*3\s*日套組/g, '3-Day Full-Body Metabolic Split')
+      .replace(/推拉腿高代謝\s*3\s*日套組/g, '3-Day Metabolic PPL Split')
+      .replace(/高密度\s*4\s*日保肌燃脂套組/g, '4-Day Lean Cut Upper/Lower')
+      .replace(/極限線條雕刻\s*4\s*日套組/g, '4-Day Shred & Definition Split')
+      .replace(/體態平衡\s*2\s*日入門套組/g, '2-Day Posture & Fitness Starter')
+      .replace(/高頻臀腿分化\s*\d?\s*日?套組/g, 'Glute & Lower Split')
+      .replace(/臀腿線性超負荷/g, 'Glute Linear Overload')
+      .replace(/推舉與核心|推舉|胸推與三頭肌/g, 'Push (Chest, Shoulders & Triceps)')
+      .replace(/背拉與二頭肌/g, 'Pull (Back & Biceps)')
+      .replace(/下肢深蹲與臀腿/g, 'Legs (Squat & Posterior Chain)')
+      .replace(/上肢力量/g, 'Upper Strength')
+      .replace(/下肢爆發/g, 'Lower Power')
+      .replace(/上肢肌肥大/g, 'Upper Hypertrophy')
+      .replace(/下肢肌肥大/g, 'Lower Hypertrophy')
+      .replace(/第\s*(\d+)\s*天\s*[·:]?\s*/g, 'Day $1 · ')
+      .replace(/男新手|男初學|男中階|男進階|女新手|女初學|女中階|女進階/g, '')
+      .replace(/自由訓練/g, 'Freestyle Session')
+      .replace(/輕量恢復課表/g, 'Light Recovery Routine')
+      .replace(/深蹲架/g, 'Squat Rack')
+      .replace(/腿推機/g, 'Leg Press')
+      .replace(/槓鈴深蹲/g, 'Barbell Back Squat')
+      .replace(/平躺槓鈴臥推|槓鈴臥推/g, 'Barbell Bench Press')
+      .replace(/傳統槓鈴硬舉|硬舉/g, 'Deadlift')
+      .replace(/蜜桃臀|臀腿/g, 'Glutes & Legs')
+      .replace(/上肢/g, 'Upper Body')
+      .replace(/下肢/g, 'Lower Body')
+      .replace(/全身/g, 'Full Body')
+      .replace(/代謝/g, 'Metabolic')
+      .replace(/循環/g, 'Circuit')
+      .replace(/線條雕刻|雕刻|塑形/g, 'Sculpt')
+      .replace(/燃脂/g, 'Fat Burn')
+      .replace(/核心/g, 'Core')
+      .replace(/背肩|胸背|胸肩/g, 'Upper')
+      .replace(/平衡/g, 'Balance')
+      .replace(/穩定/g, 'Stability')
+      .replace(/強化/g, 'Strength')
+      .replace(/增肌/g, 'Muscle Gain')
+      .replace(/減脂/g, 'Fat Loss')
+      .replace(/體態/g, 'Fitness')
+      .replace(/男生/g, 'Male')
+      .replace(/女生/g, 'Female')
+      .replace(/(\d+)\s*歲/g, '$1 yrs')
+      .replace(/組/g, ' sets');
+    out = out.replace(/[\u4e00-\u9fff]+/g, ' ').replace(/\s*[·|]\s*$/g, '').replace(/\s+/g, ' ').trim();
+    return out || 'Personalized Training';
+  },
+
+  translateValue(orig, node = null) {
+    const trimmed = orig.trim();
+    if (!trimmed) return orig;
+    if (node && node.parentElement && node.parentElement.closest('.cal-weekdays-row') && this.WEEKDAY_MAP[trimmed]) {
+      return orig.replace(trimmed, this.WEEKDAY_MAP[trimmed]);
+    }
+    if (this.EXACT_MAP[trimmed]) {
+      return orig.replace(trimmed, this.EXACT_MAP[trimmed]);
+    }
+    for (const [re, rep] of this.REGEX_RULES) {
+      if (re.test(trimmed)) {
+        return orig.replace(trimmed, trimmed.replace(re, rep));
+      }
+    }
+    if (/^(?:Day\s+[A-Z0-9]+|[第每增減自由男女性\[])/.test(trimmed) || /(?:套組|訓練|課表|深蹲架|腿推機)$/.test(trimmed)) {
+      const trOut = this.tr(trimmed);
+      if (trOut && trOut !== trimmed) {
+        return orig.replace(trimmed, trOut);
+      }
+    }
+    return orig;
+  },
+
+  applyToDom(root = document.body) {
+    if (!root || this._isApplying) return;
+    this._isApplying = true;
+    const isEn = this.isEn();
+    try {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          const p = node.parentElement;
+          if (!p) return NodeFilter.FILTER_REJECT;
+          const tag = p.tagName;
+          if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEXTAREA' || tag === 'CODE') {
+            return NodeFilter.FILTER_REJECT;
+          }
+          // Preserve user/AI chat bubbles verbatim except the dynamic welcome banner
+          if (p.closest('#ai-chat-history') && !p.closest('.ai-welcome-banner')) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      let n;
+      while ((n = walker.nextNode())) {
+        if (n._origZh === undefined) {
+          if (!n.nodeValue || !n.nodeValue.trim()) continue;
+          n._origZh = n.nodeValue;
+        }
+        const targetVal = isEn ? this.translateValue(n._origZh, n) : n._origZh;
+        if (n.nodeValue !== targetVal) {
+          n.nodeValue = targetVal;
+        }
+      }
+
+      const attrEls = root.querySelectorAll ? root.querySelectorAll('[placeholder],[title]') : [];
+      attrEls.forEach(el => {
+        if (el.hasAttribute('placeholder')) {
+          if (el.dataset.i18nOrigPlaceholder === undefined) {
+            el.dataset.i18nOrigPlaceholder = el.getAttribute('placeholder') || '';
+          }
+          const origP = el.dataset.i18nOrigPlaceholder;
+          const nextP = isEn ? (this.EXACT_MAP[origP] || origP) : origP;
+          if (el.getAttribute('placeholder') !== nextP) el.setAttribute('placeholder', nextP);
+        }
+        if (el.hasAttribute('title')) {
+          if (el.dataset.i18nOrigTitle === undefined) {
+            el.dataset.i18nOrigTitle = el.getAttribute('title') || '';
+          }
+          const origT = el.dataset.i18nOrigTitle;
+          const nextT = isEn ? (this.EXACT_MAP[origT] || origT) : origT;
+          if (el.getAttribute('title') !== nextT) el.setAttribute('title', nextT);
+        }
+      });
+    } finally {
+      this._isApplying = false;
+    }
+  },
+
+  scheduleApply() {
+    if (!this.isEn() || this._applyRaf) return;
+    this._applyRaf = requestAnimationFrame(() => {
+      this._applyRaf = 0;
+      if (this.isEn()) this.applyToDom(document.body);
+    });
+  },
+
+  updateToggleButton() {
+    const btn = document.getElementById('header-lang-toggle');
+    if (!btn) return;
+    const isEn = this.isEn();
+    btn.textContent = isEn ? '中文' : 'EN';
+    btn.setAttribute('data-lang', isEn ? 'en' : 'zh');
+  },
+
+  setLang(lang, opts = {}) {
+    const norm = String(lang || '').toLowerCase().startsWith('en') ? 'en' : 'zh';
+    try {
+      localStorage.setItem(this.STORAGE_KEY, norm);
+    } catch (e) {}
+    document.documentElement.lang = norm === 'en' ? 'en' : 'zh-Hant';
+
+    if (typeof currentActiveUser !== 'undefined' && currentActiveUser) {
+      currentActiveUser.preferredLang = norm;
+      if (typeof currentUsersList !== 'undefined' && Array.isArray(currentUsersList)) {
+        const idx = currentUsersList.findIndex(u => u.id === currentActiveUser.id);
+        if (idx >= 0) currentUsersList[idx].preferredLang = norm;
+        if (typeof saveUsersToStorage === 'function') {
+          try { saveUsersToStorage(currentUsersList); } catch (e) {}
+        }
+      }
+    }
+
+    this.updateToggleButton();
+
+    if (opts.syncVoice !== false && typeof HoldOnVoiceEngine !== 'undefined') {
+      HoldOnVoiceEngine.setOutputLanguage(norm, {
+        skipI18n: true,
+        silent: !opts.previewVoice
+      });
+    }
+
+    const safeCall = (fn) => { try { if (typeof fn === 'function') fn(); } catch (e) {} };
+    safeCall(() => { if (typeof FloatingAIOrb !== 'undefined') FloatingAIOrb.syncPersona(); });
+    safeCall(() => { if (typeof CoachChatBottomSheet !== 'undefined') CoachChatBottomSheet.syncPersona(); });
+    safeCall(() => { if (typeof updateHeaderUserDisplay === 'function') updateHeaderUserDisplay(); });
+    safeCall(() => { if (typeof renderRoutinesPage === 'function') renderRoutinesPage(); });
+    safeCall(() => { if (typeof renderHistory === 'function') renderHistory(); });
+    safeCall(() => { if (typeof HoldOnNutritionEngine !== 'undefined') HoldOnNutritionEngine.renderNutritionPage(); });
+    safeCall(() => { if (typeof HoldOnRecoveryEngine !== 'undefined') HoldOnRecoveryEngine.renderRecoveryPage(); });
+    safeCall(() => { if (typeof HoldOnStoreEngine !== 'undefined') HoldOnStoreEngine.renderStorePage(); });
+    safeCall(() => { if (typeof HoldOnCalendarEngine !== 'undefined') HoldOnCalendarEngine.renderCalendar(); });
+    safeCall(() => {
+      if (typeof HoldOnAiCoach !== 'undefined' && typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+        HoldOnAiCoach.renderChatMessages();
+      }
+    });
+
+    this.applyToDom(document.body);
+    requestAnimationFrame(() => this.applyToDom(document.body));
+  },
+
+  toggle() {
+    this.setLang(this.isEn() ? 'zh' : 'en', { syncVoice: true, previewVoice: false });
+  },
+
+  init() {
+    window.HoldOnI18n = HoldOnI18n;
+    const initial = this.getLang();
+    document.documentElement.lang = initial === 'en' ? 'en' : 'zh-Hant';
+    this.updateToggleButton();
+
+    if (typeof switchTab === 'function' && !switchTab._i18nWrapped) {
+      const origSwitchTab = switchTab;
+      const wrapped = function (tab) {
+        const res = origSwitchTab.apply(this, arguments);
+        if (HoldOnI18n.isEn()) {
+          HoldOnI18n.applyToDom(document.body);
+          requestAnimationFrame(() => HoldOnI18n.applyToDom(document.body));
+        }
+        return res;
+      };
+      wrapped._i18nWrapped = true;
+      switchTab = wrapped;
+      window.switchTab = wrapped;
+    }
+
+    if (!this._observer && typeof MutationObserver !== 'undefined') {
+      this._observer = new MutationObserver(() => {
+        if (this.isEn() && !this._isApplying) {
+          this.scheduleApply();
+        }
+      });
+      this._observer.observe(document.body, { childList: true, subtree: true });
+    }
+
+    if (initial === 'en') {
+      this.setLang('en', { syncVoice: true, previewVoice: false });
+    }
+  }
+};
+window.HoldOnI18n = HoldOnI18n;
+
 HoldOnThemeEngine.init();
   initMultiUserSystem();
 HoldOnVoiceEngine.init();
+HoldOnI18n.init();
 CoachChatBottomSheet.init();
 FloatingAIOrb.init();
 

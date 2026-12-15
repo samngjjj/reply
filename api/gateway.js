@@ -155,9 +155,9 @@ function classifyDeterministicIntent(msg, context = {}) {
     return { intent: 'RECOVERY_DELOAD_PLAN', confidence: 0.93 };
   }
   if (
-    /(?:食咩好|吃什麼好|吃甚麼好|買咩好|買什麼好|補蛋白|what\s+(?:should\s+i|to)\s+eat)/i.test(t)
+    /(?:食咩好|吃什麼好|吃甚麼好|買咩好|買什麼好|補蛋白|what\s+(?:should\s+i|to)\s+(?:eat|buy|get)|what\s+.*(?:food|meal|protein|7-?eleven|7-?11).*(?:eat|buy|get))/i.test(t)
     || (/(?:差幾多|差多少|仲差|還差|剩多少|剩幾多)/.test(t) && /(?:蛋白質|卡路里|熱量|大卡|kcal|protein)/i.test(t))
-    || (/(?:推薦|建議|推介)/.test(t) && /(?:餐|食物|食|吃|便利店|7-11|全家|補蛋白)/i.test(t))
+    || (/(?:推薦|建議|推介|recommend|suggest|best)/i.test(t) && /(?:餐|食物|食|吃|便利店|7-?11|7-?eleven|全家|補蛋白|meal|food|protein|snack)/i.test(t))
   ) {
     return { intent: 'NUTRITION_RECOMMEND_MEAL', confidence: 0.92 };
   }
@@ -525,6 +525,7 @@ async function handleCoachRoute(req, res) {
     const ragQueryText = ragQueryParts.filter(Boolean).join(' ');
 
     const langHint = ctx.outputLang || 'auto';
+    const isEnOutput = normalizeLang(langHint) === 'en' || (/^[a-zA-Z0-9\s.,!?'"()\-/+:%$]+$/.test(msg) && /[a-zA-Z]{2,}/.test(msg));
     let dietRag = { results: [] };
     try {
       dietRag = retrieveRagWithDiagnostics(ragQueryText, { agentRole: 'DIET_AGENT', topK: 2 });
@@ -542,17 +543,28 @@ async function handleCoachRoute(req, res) {
       ? `RejectedUnavailableItems:${JSON.stringify([...new Set(rejectedList)])}`
       : '';
 
+    const defaultStoreGear = isEnOutput
+      ? 'StoreGear:[{"id":"gear_wrist_wraps","name":"Reply Rigid Wrist Wraps","joint":"wrist"},{"id":"gear_lifting_straps","name":"Non-Slip Lifting Straps","joint":"grip"},{"id":"gear_knee_sleeves","name":"7mm Support Knee Sleeves","joint":"knee"},{"id":"gear_lifting_belt","name":"10mm Leather Powerlifting Belt","joint":"lowerBack"}]'
+      : 'StoreGear:[{"id":"gear_wrist_wraps","name":"Reply 硬質穩定護腕","joint":"wrist"},{"id":"gear_lifting_straps","name":"高止滑防脫助力帶","joint":"grip"},{"id":"gear_knee_sleeves","name":"7mm 支撐級護膝","joint":"knee"},{"id":"gear_lifting_belt","name":"10mm 牛皮健力腰帶","joint":"lowerBack"}]';
+    const langRuleLine = isEnOutput
+      ? `LanguagePref:${langHint} (CRITICAL OUTPUT LANGUAGE: English mode is ACTIVE. You MUST write coachReply and ALL text fields inside actionParams [foodName, label as "Option A"/"Option B", customLabel, formTip, reason, venue] strictly in natural, concise American English with ZERO Chinese characters, even if the user wrote mixed/Chinese text or VerifiedStoreMenuRAG is in Chinese — translate store item names naturally into English!)`
+      : `LanguagePref:${langHint} (CRITICAL OUTPUT STYLE: Always understand Cantonese/Mandarin/English input effortlessly, BUT ALWAYS output coachReply and all Chinese text in actionParams in STANDARD WRITTEN TRADITIONAL CHINESE / Taiwan Mandarin (繁體中文國語書面語) unless user writes purely in English! Strictly FORBID Cantonese colloquial words such as 嘅、唔、咗、啲、係、冇、睇、點算、開波、搞掂、仲差、尋晚、依家、我地、好呀、咩、喇、呢款、嗰個, and strictly FORBID Simplified Chinese!)`;
+
     const compactCtxLines = [
-      `LanguagePref:${langHint} (CRITICAL OUTPUT STYLE: Always understand Cantonese/Mandarin/English input effortlessly, BUT ALWAYS output coachReply and all Chinese text in actionParams in STANDARD WRITTEN TRADITIONAL CHINESE / Taiwan Mandarin (繁體中文國語書面語) unless user writes purely in English! Strictly FORBID Cantonese colloquial words such as 嘅、唔、咗、啲、係、冇、睇、點算、開波、搞掂、仲差、尋晚、依家、我地、好呀、咩、喇、呢款、嗰個, and strictly FORBID Simplified Chinese!)`,
+      langRuleLine,
       `User:${JSON.stringify({ gender: userCtx.gender || 'male', weight: userCtx.weight || 70, height: userCtx.height || 175, age: userCtx.age || 25, goal: userCtx.goal || 'muscle', experience: userCtx.experience || 'intermediate', dietRestrictions: userCtx.dietRestrictions || [] })}`,
       `Nutrition:${JSON.stringify({ consumedCal: nutCtx.consumedCalories ?? 0, targetCal: nutCtx.targetCalories ?? 2200, remainingCal: nutCtx.remainingCalories ?? 600, proteinConsumed: nutCtx.proteinConsumed ?? 0, proteinTarget: nutCtx.proteinTarget ?? 140, proteinGap: nutCtx.proteinGap ?? 45 })}`,
       `WorkoutStatus:${workoutStatus}${exName}`,
       savedRoutines.length > 0 ? `SavedRoutines:${JSON.stringify(savedRoutines.slice(0, 6))}` : '',
-      storeGear.length > 0 ? `StoreGear:${JSON.stringify(storeGear)}` : 'StoreGear:[{"id":"gear_wrist_wraps","name":"Reply 硬質穩定護腕","joint":"wrist"},{"id":"gear_lifting_straps","name":"高止滑防脫助力帶","joint":"grip"},{"id":"gear_knee_sleeves","name":"7mm 支撐級護膝","joint":"knee"},{"id":"gear_lifting_belt","name":"10mm 牛皮健力腰帶","joint":"lowerBack"}]',
+      storeGear.length > 0 ? `StoreGear:${JSON.stringify(storeGear)}` : defaultStoreGear,
       menuRagText,
       rejectedText,
       `PendingAction:${pendingStr}`,
     ].filter(Boolean).join('\n');
+
+    const coachReplyRuleLine = isEnOutput
+      ? 'Also write coachReply: 2 short natural sentences in concise American English (zero Chinese characters, no markdown, no MCP/JSON/API jargon), and ensure all text inside actionParams (foodName, label "Option A"/"Option B", customLabel, formTip, reason, venue) is strictly in English.'
+      : 'Also write coachReply: 2 short natural sentences in standard written Traditional Chinese / Mandarin (繁體國語書面語, zero Cantonese colloquialisms like 嘅/唔/咗/啲/係/冇/睇/依家/尋晚/開波/搞掂, no Simplified Chinese, no markdown, no MCP/JSON/API jargon; use English only if user wrote purely in English).';
 
     const sysPrompt = [
       'You are the semantic Intent Router & Action Planner for Reply AI fitness coach. Understand ANY natural Cantonese/Mandarin/English phrasing without relying on keywords, and return STRICT JSON ONLY:',
@@ -574,7 +586,7 @@ async function handleCoachRoute(req, res) {
       '13. SKIP_OR_REST: explicitly refusing/skipping today completely to rest.',
       '14. GENERAL_CHAT: pure greeting/chat OR declining an active PendingAction.',
       '',
-      'Also write coachReply: 2 short natural sentences in standard written Traditional Chinese / Mandarin (繁體國語書面語, zero Cantonese colloquialisms like 嘅/唔/咗/啲/係/冇/睇/依家/尋晚/開波/搞掂, no Simplified Chinese, no markdown, no MCP/JSON/API jargon; use English only if user wrote purely in English).',
+      coachReplyRuleLine,
       compactCtxLines,
     ].join('\n');
 
