@@ -27181,15 +27181,116 @@ const HoldOnAiCoach = {
     };
   },
 
+  _parseWeightChangeFromText(text = '', currentWeight = 70) {
+    const t = String(text || '').trim();
+    const curW = Number(currentWeight) || 70;
+    const cnDigit = { '零': 0, '〇': 0, '一': 1, '二': 2, '兩': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+    const parseNumToken = (tok, hasHalfSuffix = false) => {
+      const s = String(tok || '').trim();
+      if (!s) return null;
+      if (s === '半') return 0.5;
+      if (/^\d+(?:\.\d+)?$/.test(s)) return parseFloat(s) + (hasHalfSuffix ? 0.5 : 0);
+      let base = 0;
+      const parts = s.split(/[點点.]/);
+      const intPart = parts[0] || '';
+      if (intPart === '十') base = 10;
+      else if (intPart.startsWith('十') && intPart.length === 2 && cnDigit[intPart[1]] !== undefined) base = 10 + cnDigit[intPart[1]];
+      else if (intPart.endsWith('十') && intPart.length === 2 && cnDigit[intPart[0]] !== undefined) base = cnDigit[intPart[0]] * 10;
+      else if (intPart.length === 1 && cnDigit[intPart] !== undefined) base = cnDigit[intPart];
+      else return null;
+      if (parts[1]) {
+        const decChar = parts[1][0];
+        const decVal = /^\d$/.test(decChar) ? parseInt(decChar, 10) : cnDigit[decChar];
+        if (decVal !== undefined) base += decVal / 10;
+      }
+      if (hasHalfSuffix) base += 0.5;
+      return base;
+    };
+
+    const relZh = t.match(/(重|胖|肥|增重|增加|變重|多|瘦|輕|變輕|減輕|掉了?|少)(?:了|咗|左|大概|約)?\s*([0-9]+(?:\.[0-9]+)?|[一二兩两三四五六七八九十]+(?:[點点][一二兩两三四五六七八九\d])?|半)\s*(公斤|kg|斤|磅|lbs?)(\s*半)?/i);
+    if (relZh) {
+      const val = parseNumToken(relZh[2], Boolean(relZh[4]));
+      if (val && val > 0 && val <= 40) {
+        const unit = String(relZh[3] || 'kg').toLowerCase();
+        const mult = (unit === '磅' || unit.startsWith('lb')) ? 0.4536 : (unit === '斤' ? 0.5 : 1);
+        const sign = /(?:瘦|輕|減|掉|少)/.test(relZh[1]) ? -1 : 1;
+        const deltaKg = Math.round(sign * val * mult * 10) / 10;
+        return { weightKg: Math.max(30, Math.min(250, Math.round((curW + deltaKg) * 10) / 10)), deltaKg };
+      }
+    }
+
+    const relEn = t.match(/(gained|gain|lost|dropped|drop)\s+([0-9]+(?:\.[0-9]+)?)\s*(kg|kilos?|lbs?|pounds?)/i);
+    if (relEn) {
+      const val = parseFloat(relEn[2]);
+      if (val > 0 && val <= 40) {
+        const unit = relEn[3].toLowerCase();
+        const mult = (unit.startsWith('lb') || unit.startsWith('pound')) ? 0.4536 : 1;
+        const sign = /(?:lost|drop)/i.test(relEn[1]) ? -1 : 1;
+        const deltaKg = Math.round(sign * val * mult * 10) / 10;
+        return { weightKg: Math.max(30, Math.min(250, Math.round((curW + deltaKg) * 10) / 10)), deltaKg };
+      }
+    }
+
+    const absMatch = t.match(/(\d{2,3}(?:\.\d)?)\s*(?:kg|公斤)/i);
+    if (absMatch) {
+      const absW = Math.max(30, Math.min(250, Math.round(parseFloat(absMatch[1]) * 10) / 10));
+      return { weightKg: absW, deltaKg: Math.round((absW - curW) * 10) / 10 };
+    }
+    return { weightKg: curW, deltaKg: 0 };
+  },
+
+  undoLastProfileUpdate() {
+    if (!this._lastProfileUndo || typeof currentActiveUser === 'undefined' || !currentActiveUser) return false;
+    const snap = this._lastProfileUndo;
+    this._lastProfileUndo = null;
+    if (snap.weight !== undefined) currentActiveUser.weight = snap.weight;
+    if (snap.height !== undefined) currentActiveUser.height = snap.height;
+    if (snap.age !== undefined) currentActiveUser.age = snap.age;
+    if (snap.goal) currentActiveUser.goal = snap.goal;
+    if (snap.experience) currentActiveUser.experience = snap.experience;
+    if (typeof currentUsersList !== 'undefined' && Array.isArray(currentUsersList)) {
+      const idx = currentUsersList.findIndex(u => u.id === currentActiveUser.id);
+      if (idx >= 0) currentUsersList[idx] = currentActiveUser;
+      if (typeof saveUsersToStorage === 'function') saveUsersToStorage(currentUsersList);
+    }
+    if (typeof updateHeaderUserDisplay === 'function') updateHeaderUserDisplay();
+    if (typeof renderUserCenter === 'function') renderUserCenter();
+    if (typeof loadSettingsProfileData === 'function') loadSettingsProfileData();
+    if (typeof HoldOnNutritionEngine !== 'undefined') HoldOnNutritionEngine.renderNutritionPage();
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    if (typeof showSafetyBanner === 'function') {
+      showSafetyBanner(isEn ? `Reverted weight back to ${currentActiveUser.weight} kg ✓` : `已復原個人檔案體重至 ${currentActiveUser.weight} kg ✓`, 'info');
+    }
+    return true;
+  },
+
   executeProfileUpdateProposalWorkflow(userInput = '', routing = {}) {
     const t = String(userInput || '');
     const ap = (routing && routing.actionParams && typeof routing.actionParams === 'object') ? routing.actionParams : {};
     const u = (typeof currentActiveUser !== 'undefined' && currentActiveUser) ? currentActiveUser : { weight: 70, height: 175, age: 26, gender: 'male', goal: 'muscle', experience: 'intermediate' };
     const beforeTargets = (typeof HoldOnNutritionEngine !== 'undefined') ? HoldOnNutritionEngine.calculateUserTargets() : { targetCal: 2300, targetProtein: 140, goalNote: '增肌' };
 
-    const weightMatch = t.match(/(\d{2,3}(?:\.\d)?)\s*(?:kg|公斤)/i);
+    const curW = Number(u.weight || 70);
+    const llmDelta = (ap.weightDeltaKg !== undefined && ap.weightDeltaKg !== null && !Number.isNaN(Number(ap.weightDeltaKg))) ? Number(ap.weightDeltaKg) : null;
     const llmWeight = (ap.weightKg !== undefined && ap.weightKg !== null && !Number.isNaN(Number(ap.weightKg))) ? Number(ap.weightKg) : null;
-    const newWeight = llmWeight ? Math.max(30, Math.min(250, llmWeight)) : (weightMatch ? parseFloat(weightMatch[1]) : (u.weight || 70));
+
+    let newWeight = curW;
+    let deltaKg = 0;
+    if (llmDelta !== null && llmDelta !== 0 && Math.abs(llmDelta) <= 40) {
+      deltaKg = Math.round(llmDelta * 10) / 10;
+      newWeight = Math.max(30, Math.min(250, Math.round((curW + deltaKg) * 10) / 10));
+    } else if (llmWeight !== null && llmWeight >= 30 && llmWeight <= 250) {
+      newWeight = Math.round(llmWeight * 10) / 10;
+      deltaKg = Math.round((newWeight - curW) * 10) / 10;
+    } else if (llmWeight !== null && llmWeight > 0 && llmWeight < 25) {
+      const sign = /(?:瘦|輕|減|掉|少|lost|drop)/i.test(t) ? -1 : 1;
+      deltaKg = Math.round(sign * llmWeight * 10) / 10;
+      newWeight = Math.max(30, Math.min(250, Math.round((curW + deltaKg) * 10) / 10));
+    } else {
+      const parsed = this._parseWeightChangeFromText(t, curW);
+      newWeight = parsed.weightKg;
+      deltaKg = parsed.deltaKg;
+    }
 
     const validGoals = new Set(['fatloss', 'muscle', 'fitness']);
     let newGoal = validGoals.has(ap.goal) ? ap.goal : (u.goal || 'muscle');
@@ -27223,6 +27324,78 @@ const HoldOnAiCoach = {
     const goalLabels = isEn
       ? { fatloss: 'Fat Loss', muscle: 'Muscle Gain', fitness: 'Maintenance / Fitness' }
       : { fatloss: '減脂', muscle: '增肌', fitness: '維持/體態' };
+
+    const goalChanged = (newGoal !== (u.goal || 'muscle'));
+    const expChanged = (newExp !== (u.experience || 'intermediate'));
+    const statsChanged = (newWeight !== curW || newHeight !== u.height || newAge !== u.age);
+
+    if (statsChanged && !goalChanged && !expChanged) {
+      this._lastProfileUndo = { weight: u.weight, height: u.height, age: u.age, goal: u.goal, experience: u.experience };
+      if (typeof currentActiveUser !== 'undefined' && currentActiveUser) {
+        currentActiveUser.weight = newWeight;
+        currentActiveUser.height = newHeight;
+        currentActiveUser.age = newAge;
+        if (typeof currentUsersList !== 'undefined' && Array.isArray(currentUsersList)) {
+          const idx = currentUsersList.findIndex(item => item.id === currentActiveUser.id);
+          if (idx >= 0) currentUsersList[idx] = currentActiveUser;
+          else currentUsersList.push(currentActiveUser);
+          if (typeof saveUsersToStorage === 'function') saveUsersToStorage(currentUsersList);
+        }
+      }
+      if (typeof updateHeaderUserDisplay === 'function') updateHeaderUserDisplay();
+      if (typeof renderUserCenter === 'function') renderUserCenter();
+      if (typeof loadSettingsProfileData === 'function') loadSettingsProfileData();
+      if (typeof HoldOnNutritionEngine !== 'undefined') HoldOnNutritionEngine.renderNutritionPage();
+      if (typeof HoldOnMemoryEngine !== 'undefined' && currentActiveUser) {
+        HoldOnMemoryEngine.syncUserProfile(currentActiveUser).catch(() => {});
+      }
+      if (typeof openSettingsPage === 'function') openSettingsPage();
+      if (typeof switchSettingsCategory === 'function') switchSettingsCategory('account');
+      if (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.handsFreeMode && typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+        setTimeout(() => {
+          if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) CoachChatBottomSheet.close();
+        }, 450);
+      }
+
+      const deltaStr = deltaKg !== 0 ? ` (${deltaKg > 0 ? '+' : ''}${deltaKg} kg)` : '';
+      const customHtml = `
+        <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(16,185,129,0.34);">
+          <div style="font-size:0.76rem;font-weight:800;color:#34d399;margin-bottom:6px;">${isEn ? 'Profile × Macros Updated Live ✓' : '已直接更新個人檔案 × 重算營養目標 ✓'}</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;font-size:0.74rem;">
+            <div style="padding:7px;border-radius:8px;background:rgba(255,255,255,0.03);color:#94a3b8;">
+              <div style="font-weight:700;margin-bottom:2px;">${isEn ? 'Before' : '更新前'}</div>
+              <div>${curW} kg · ${goalLabels[u.goal] || u.goal}</div>
+              <div>${beforeTargets.targetCal} kcal / ${beforeTargets.targetProtein}g P</div>
+            </div>
+            <div style="padding:7px;border-radius:8px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.28);color:#d1fae5;">
+              <div style="font-weight:700;margin-bottom:2px;color:#34d399;">${isEn ? 'After' : '已套用'}</div>
+              <div><strong>${newWeight} kg</strong>${deltaStr}</div>
+              <div><strong>${afterTargets.targetCal} kcal</strong> / <strong>${afterTargets.targetProtein}g</strong> P</div>
+            </div>
+          </div>
+          <button type="button" onclick="HoldOnAiCoach.undoLastProfileUpdate()" style="width:100%;padding:7px 12px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:rgba(255,255,255,0.06);color:#e2e8f0;font-size:0.75rem;font-weight:700;cursor:pointer;">
+            ${isEn ? '↩️ Undo Update' : '↩️ 復原變更'}
+          </button>
+        </div>
+      `;
+
+      const defaultReply = isEn
+        ? `Updated your profile weight from ${curW} kg to ${newWeight} kg${deltaStr}, and recalculated your daily target to ${afterTargets.targetCal} kcal (${afterTargets.targetProtein}g protein).`
+        : `沒問題，已直接將您的個人檔案體重從 ${curW} 公斤更新為 ${newWeight} 公斤${deltaStr}，並同步重算每日營養目標為 ${afterTargets.targetCal} 大卡（蛋白質 ${afterTargets.targetProtein} 克）！`;
+      const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
+
+      return {
+        agent: 'SupervisorAgent',
+        reply: llmReply || defaultReply,
+        mcpTitle: isEn ? 'Profile Weight Synced ✓' : '個人檔案體重已自動同步 ✓',
+        mcpAction: `${curW} → ${newWeight}kg${deltaStr} · ${afterTargets.targetCal} kcal / ${afterTargets.targetProtein}g`,
+        customHtml,
+        thinkingSteps: [
+          { roleKey: 'router', agentLabel: isEn ? 'Intent' : '語意解析', text: isEn ? `Parsed body metric update (${curW} → ${newWeight} kg)` : `理解體重變化：${curW} → ${newWeight} 公斤${deltaStr}` },
+          { roleKey: 'nutrition', agentLabel: isEn ? 'Profile × TDEE' : '檔案聯動', text: isEn ? `Updated profile & macros (${afterTargets.targetCal} kcal)` : `已寫入個人檔案並重算每日配額為 ${afterTargets.targetCal} kcal` }
+        ]
+      };
+    }
 
     this.setPendingAction({
       type: 'APPLY_PROFILE_UPDATE',
