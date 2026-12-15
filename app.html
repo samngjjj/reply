@@ -13275,6 +13275,15 @@ function findExerciseById(id) {
 let currentNavTab = 'workout';
 const TAB_ORDER = { 'records': 0, 'recommended': 0, 'history': 0, 'nutrition': 1, 'workout': 2, 'training': 2, 'recovery': 3, 'store': 4 };
 
+function closeBlockingModals(exceptIds = []) {
+  const keep = new Set(['onboarding-modal', ...(Array.isArray(exceptIds) ? exceptIds : [])]);
+  document.querySelectorAll('.modal-overlay.active').forEach(el => {
+    if (!keep.has(el.id)) {
+      el.classList.remove('active', 'is-closing');
+    }
+  });
+}
+
 function switchTab(tab) {
   if (tab === 'coach') {
     if (typeof CoachChatBottomSheet !== 'undefined') {
@@ -13282,6 +13291,7 @@ function switchTab(tab) {
     }
     return;
   }
+  closeBlockingModals();
   const newIndex = TAB_ORDER[tab] !== undefined ? TAB_ORDER[tab] : 2;
   const oldIndex = TAB_ORDER[currentNavTab] !== undefined ? TAB_ORDER[currentNavTab] : 2;
   const directionClass = newIndex > oldIndex ? 'slide-from-right' : (newIndex < oldIndex ? 'slide-from-left' : '');
@@ -17610,6 +17620,7 @@ function safeVibrate(pattern) {
 }
 
 function startNewWorkout(name = "自由訓練", initialExercises = []) {
+  if (typeof closeBlockingModals === 'function') closeBlockingModals();
   if (typeof HoldOnAiCoach !== 'undefined') {
     HoldOnAiCoach.activeRoutineDraft = null;
     if (typeof HoldOnAiCoach.clearPendingAction === 'function') HoldOnAiCoach.clearPendingAction();
@@ -26482,6 +26493,11 @@ const HoldOnAiCoach = {
     if (typeof saveRoutinesToStorage === 'function') saveRoutinesToStorage();
     if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
     if (typeof switchTab === 'function') switchTab('workout');
+    if (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.handsFreeMode && typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+      setTimeout(() => {
+        if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) CoachChatBottomSheet.close();
+      }, 450);
+    }
 
     // Select Day 1 or focus-matched day
     const qLow = String(userInput || '').toLowerCase();
@@ -27124,6 +27140,11 @@ const HoldOnAiCoach = {
     });
 
     if (typeof switchTab === 'function') switchTab('workout');
+    if (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.handsFreeMode && typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+      setTimeout(() => {
+        if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) CoachChatBottomSheet.close();
+      }, 450);
+    }
 
     this.setPendingAction({
       type: 'START_DELOAD_WORKOUT',
@@ -27565,6 +27586,11 @@ const HoldOnAiCoach = {
     });
 
     if (typeof switchTab === 'function') switchTab('workout');
+    if (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.handsFreeMode && typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+      setTimeout(() => {
+        if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) CoachChatBottomSheet.close();
+      }, 450);
+    }
 
     this.setPendingAction({
       type: 'START_CUSTOMIZED_WORKOUT',
@@ -27883,7 +27909,7 @@ const HoldOnAiCoach = {
       else if (/(?:切換|轉成?|換成?|改成?|切成?|switch\s+to|use)\s*(?:成|為|到)?\s*(?:英文|英語|english)/i.test(t)) uiAction = 'SET_LANG_EN';
       else if (/(?:切換|轉成?|換成?|改成?|切成?|switch\s+to|use)\s*(?:成|為|到)?\s*(?:中文|繁體中文|國語|普通話|chinese)/i.test(t)) uiAction = 'SET_LANG_ZH';
       else if (/(?:打開|開啟|顯示|展開)\s*(?:聊天|對話|教練視窗|對話框)/.test(t)) uiAction = 'OPEN_CHAT';
-      else if (/(?:關閉|收起|縮小|關掉)\s*(?:聊天|對話|教練視窗|對話框)/.test(t)) uiAction = 'CLOSE_CHAT';
+      else if (/(?:關閉|收起|縮小|關掉|退出)\s*(?:聊天|對話|教練視窗|對話框|視窗|窗口|彈窗|課表視窗|這個畫面)|close\s*(?:chat|modal|popup|window)/i.test(t)) uiAction = 'CLOSE_CHAT';
       else if (/(?:空白訓練|自由訓練|empty\s*workout|freestyle)/i.test(t)) uiAction = 'START_EMPTY_WORKOUT';
       else if (/(?:推薦課表庫|課表套組|運動科學推薦|program\s*library)/i.test(t)) uiAction = 'OPEN_RECOMMENDED_MODAL';
     }
@@ -27921,9 +27947,10 @@ const HoldOnAiCoach = {
       actionLabel = isEn ? 'Opened coach chat ✓' : '已展開對話視窗 ✓';
       defaultReply = isEn ? 'Opened the coach chat panel for you.' : '已為您展開教練對話視窗。';
     } else if (uiAction === 'CLOSE_CHAT') {
+      if (typeof closeBlockingModals === 'function') closeBlockingModals();
       if (typeof CoachChatBottomSheet !== 'undefined') CoachChatBottomSheet.close();
-      actionLabel = isEn ? 'Minimized coach chat ✓' : '已收起對話視窗 ✓';
-      defaultReply = isEn ? 'Minimized the chat sheet so you have a full view of the app.' : '已為您收起對話視窗，方便檢視畫面。';
+      actionLabel = isEn ? 'Closed popups & chat ✓' : '已關閉彈窗與對話視窗 ✓';
+      defaultReply = isEn ? 'Closed the overlay so you have a clear view of the screen.' : '已為您關閉彈窗與視窗，現在可以清楚看到畫面。';
     } else if (uiAction === 'START_EMPTY_WORKOUT') {
       if (typeof startNewWorkout === 'function') startNewWorkout(isEn ? 'Freestyle Workout' : '自由訓練', []);
       if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) CoachChatBottomSheet.close();
@@ -28160,6 +28187,11 @@ const HoldOnAiCoach = {
 
     if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
     if (typeof switchTab === 'function') switchTab('workout');
+    if (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.handsFreeMode && typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+      setTimeout(() => {
+        if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) CoachChatBottomSheet.close();
+      }, 450);
+    }
 
     this.setPendingAction({
       type: 'START_RECOMMENDED_ROUTINE',

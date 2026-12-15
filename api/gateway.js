@@ -185,7 +185,7 @@ function classifyDeterministicIntent(msg, context = {}) {
   if (/(?:打開|開啟|顯示|展開)\s*(?:聊天|對話|教練視窗|對話框)/.test(t)) {
     return { intent: 'NAVIGATE_PAGE', confidence: 0.94, actionParams: { targetPage: null, uiAction: 'OPEN_CHAT' } };
   }
-  if (/(?:關閉|收起|縮小|關掉)\s*(?:聊天|對話|教練視窗|對話框)/.test(t)) {
+  if (/(?:關閉|收起|縮小|關掉|退出)\s*(?:聊天|對話|教練視窗|對話框|視窗|窗口|彈窗|課表視窗|這個畫面)|close\s*(?:chat|modal|popup|window)/i.test(t)) {
     return { intent: 'NAVIGATE_PAGE', confidence: 0.94, actionParams: { targetPage: null, uiAction: 'CLOSE_CHAT' } };
   }
   if (
