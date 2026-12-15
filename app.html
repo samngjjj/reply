@@ -26260,28 +26260,22 @@ const HoldOnAiCoach = {
     const dispSetTitle = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(progSet.title) : progSet.title;
     const dispBadge = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(progSet.badge || '') : (progSet.badge || '');
 
-    const exPreview = (chosenRoutine.exercises || []).slice(0, 4).map(ex => {
-      const meta = (typeof findExerciseById === 'function') ? findExerciseById(ex.id) : null;
-      const fullMetaName = meta ? String(meta.name || '') : String(ex.name || ex.id || '');
-      const enMatch = fullMetaName.match(/\(([^)]+)\)/);
-      const exName = isEn
-        ? (enMatch ? enMatch[1] : ((typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(fullMetaName.split(' (')[0]) : fullMetaName))
-        : fullMetaName.split(' (')[0];
-      const setsArr = Array.isArray(ex.defaultSets) ? ex.defaultSets : [];
-      const workSets = setsArr.filter(s => s.tag !== 'W').length || setsArr.length || 3;
-      const setsUnit = isEn ? 'sets' : '組';
-      return `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:rgba(59,130,246,0.14);border:1px solid rgba(59,130,246,0.28);color:#bfdbfe;font-size:0.72rem;">${this.escapeTraceHtml(exName)} <strong>${workSets}${isEn ? ' ' : ''}${setsUnit}</strong></span>`;
-    }).join('');
+    const restTimeLabel = chosenRoutine.restTime || 120;
+    const exPreview = this._renderRoutinePreviewRows(chosenRoutine.exercises || [], {
+      isEn,
+      accent: '#38bdf8',
+      restSeconds: restTimeLabel
+    });
 
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(56,189,248,0.28);">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
           <span style="font-size:0.76rem;font-weight:800;color:#38bdf8;">${isEn ? `Routine Loaded (${clonedRoutines.length}-Day Split)` : `已代入整套課表（共 ${clonedRoutines.length} 天）`}</span>
           <span style="font-size:0.7rem;color:#94a3b8;">${this.escapeTraceHtml(dispBadge)}</span>
         </div>
         <div style="font-size:0.84rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">${isEn ? `Up Next: ${this.escapeTraceHtml(dispChosenName)}` : `首選開練：${this.escapeTraceHtml(chosenRoutine.name)}`}</div>
-        <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;">${exPreview}</div>
-        <button type="button" onclick="HoldOnAiCoach.confirmAndStartPendingRoutine('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#2563eb,#0ea5e9);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
+        ${exPreview}
+        <button type="button" onclick="HoldOnAiCoach.confirmAndStartPendingRoutine('', true)" style="width:100%;margin-top:10px;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#2563eb,#0ea5e9);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
           ${isEn ? `⚡ Start Workout Now (${this.escapeTraceHtml(dispChosenName)})` : `⚡ 立即開始訓練（${this.escapeTraceHtml(chosenRoutine.name)}）`}
         </button>
       </div>
@@ -26370,6 +26364,97 @@ const HoldOnAiCoach = {
     };
   },
 
+  _renderRoutinePreviewRows(exList = [], opts = {}) {
+    const isEn = opts.isEn !== undefined ? opts.isEn : (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    const accent = opts.accent || '#38bdf8';
+    const list = Array.isArray(exList) ? exList : [];
+    const headerNote = opts.restSeconds
+      ? (isEn ? `${list.length} exercises · Rest ${opts.restSeconds}s` : `共 ${list.length} 個動作 · 組休 ${opts.restSeconds}s`)
+      : (isEn ? `${list.length} exercises` : `共 ${list.length} 個動作`);
+
+    const rowsHtml = list.map((ex, i) => {
+      const meta = (typeof findExerciseById === 'function' && ex.id) ? findExerciseById(ex.id) : null;
+      const fullName = meta ? String(meta.name || '') : String(ex.name || ex.id || '');
+      const enMatch = fullName.match(/\(([^)]+)\)/);
+      const exName = isEn
+        ? (enMatch ? enMatch[1] : ((typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(fullName.split(' (')[0]) : fullName))
+        : fullName.split(' (')[0];
+
+      const setsArr = Array.isArray(ex.sets) ? ex.sets : (Array.isArray(ex.defaultSets) ? ex.defaultSets : []);
+      const warmCnt = setsArr.filter(s => s && s.tag === 'W').length;
+      const workArr = setsArr.filter(s => !s || s.tag !== 'W');
+      const refSet = workArr[0] || setsArr[0] || { weight: 0, reps: 10 };
+      const workCnt = workArr.length || setsArr.length || 3;
+      const newW = Number(refSet.weight || 0);
+      const origW = Number(refSet.origWeight || 0);
+      const repsVal = refSet.reps || 10;
+
+      let weightStr = '';
+      if (newW > 0) {
+        if (opts.weightScale && opts.weightScale < 1 && origW > newW) {
+          weightStr = `<span style="text-decoration:line-through;opacity:0.55;margin-right:3px;">${origW}</span><strong style="color:${accent};">${newW}kg</strong>`;
+        } else {
+          weightStr = `<strong style="color:#f8fafc;">${newW}kg</strong>`;
+        }
+      } else {
+        weightStr = `<strong style="color:#cbd5e1;">${isEn ? 'BW' : '自重'}</strong>`;
+      }
+      const warmTag = warmCnt > 0
+        ? `<span style="font-size:0.65rem;color:#fbbf24;margin-right:4px;">+${warmCnt}${isEn ? 'W' : '熱'}</span>`
+        : '';
+      const setsUnit = isEn ? 'S' : '組';
+
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.06);">
+          <span style="font-size:0.75rem;font-weight:700;color:#e2e8f0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${i + 1}. ${this.escapeTraceHtml(exName)}</span>
+          <span style="flex-shrink:0;font-size:0.72rem;color:#94a3b8;font-variant-numeric:tabular-nums;white-space:nowrap;">${warmTag}${weightStr} × ${repsVal} · <strong style="color:#cbd5e1;">${workCnt}${setsUnit}</strong></span>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div style="font-size:0.7rem;color:#94a3b8;font-weight:700;margin-bottom:5px;">${this.escapeTraceHtml(headerNote)}</div>
+      <div class="ai-routine-preview-rows" style="display:flex;flex-direction:column;gap:4px;">${rowsHtml}</div>
+    `;
+  },
+
+  savePendingRoutineToList() {
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    const pending = this.getActivePendingAction();
+    if (!pending || !pending.payload || !Array.isArray(pending.payload.exercises)) return false;
+    const rawName = pending.payload.routineName || pending.routineName || pending.title || (isEn ? 'AI Custom Routine' : 'AI 客製課表');
+    const convertedEx = pending.payload.exercises.map(ex => ({
+      id: ex.id,
+      name: ex.name,
+      defaultSets: (ex.sets || ex.defaultSets || []).map(s => ({
+        tag: s.tag || 'N',
+        weight: Number(s.weight || 0),
+        reps: Number(s.reps || 10)
+      }))
+    }));
+    const newRoutine = {
+      id: 'r_ai_saved_' + Date.now(),
+      name: rawName,
+      restTime: (pending.payload.exercises[0] && pending.payload.exercises[0].restTime) || 120,
+      exercises: convertedEx
+    };
+    if (typeof userRoutines !== 'undefined' && Array.isArray(userRoutines)) {
+      userRoutines = [newRoutine, ...userRoutines.filter(r => r.name !== rawName)];
+      if (typeof saveRoutinesToStorage === 'function') saveRoutinesToStorage();
+      if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
+    }
+    this.clearPendingAction();
+    if (typeof switchTab === 'function') switchTab('workout');
+    if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+      CoachChatBottomSheet.close();
+    }
+    const dispName = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(rawName, { isRoutineName: true }) : rawName;
+    if (typeof showSafetyBanner === 'function') {
+      showSafetyBanner(isEn ? `Saved "${dispName}" to My Routines ✓` : `已將【${rawName}】加入我的課表 ✓`, 'success');
+    }
+    return true;
+  },
+
   _cloneRoutineExercisesForSession(exList = [], opts = {}) {
     const weightScale = opts.weightScale || 1;
     const dropSets = opts.dropSets || 0;
@@ -26384,12 +26469,14 @@ const HoldOnAiCoach = {
       const warmups = srcSets.filter(s => s.tag === 'W').map(s => ({
         tag: 'W',
         weight: Math.max(0, Math.round((Number(s.weight || 0) * weightScale) / 2.5) * 2.5),
+        origWeight: Number(s.weight || 0),
         reps: s.reps || 12,
         completed: false
       }));
       let workings = srcSets.filter(s => s.tag !== 'W').map(s => ({
         tag: 'N',
         weight: Math.max(0, Math.round((Number(s.weight || 0) * weightScale) / 2.5) * 2.5),
+        origWeight: Number(s.weight || 0),
         reps: s.reps || 10,
         completed: false
       }));
@@ -26662,21 +26749,26 @@ const HoldOnAiCoach = {
       }
     });
 
-    const exSummary = deloadExercises.slice(0, 3).map(ex => {
-      const work = (ex.sets || []).find(s => s.tag !== 'W') || (ex.sets || [])[0];
-      const rawName = ex.name.split(' (')[0];
-      const exLabel = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(rawName) : rawName;
-      return `<span style="padding:3px 8px;border-radius:999px;background:rgba(168,85,247,0.16);border:1px solid rgba(168,85,247,0.32);color:#e9d5ff;font-size:0.72rem;">${this.escapeTraceHtml(exLabel)} <strong>${work ? work.weight + 'kg' : ''} · ${ex.sets.length}${isEn ? ' sets' : '組'}</strong></span>`;
-    }).join('');
+    const exSummary = this._renderRoutinePreviewRows(deloadExercises, {
+      isEn,
+      accent: '#c084fc',
+      weightScale,
+      restSeconds
+    });
 
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(168,85,247,0.34);">
-        <div style="font-size:0.76rem;font-weight:800;color:#c084fc;margin-bottom:6px;">${isEn ? `Sleep Updated (${sleepHrs}h · Readiness ${readiness})` : `已更新睡眠紀錄（${sleepHrs}h · 準備度 ${readiness} 分）`}</div>
-        <div style="font-size:0.8rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">${isEn ? `Deload: Load -${dropPct}% · -${dropSets} set(s) · Rest ${restSeconds}s` : `動態減量：重量 -${dropPct}% · 組數 -${dropSets} 組 · 休息 ${restSeconds}s`}</div>
-        <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;">${exSummary}</div>
-        <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#7c3aed,#6366f1);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          ${isEn ? '⚡ Apply Light Routine & Start Now' : '⚡ 套用減量恢復版並立即訓練'}
-        </button>
+        <div style="font-size:0.76rem;font-weight:800;color:#c084fc;margin-bottom:4px;">${isEn ? `Sleep Updated (${sleepHrs}h · Readiness ${readiness})` : `已更新睡眠紀錄（${sleepHrs}h · 準備度 ${readiness} 分）`}</div>
+        <div style="font-size:0.78rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">${isEn ? `Deload: Load -${dropPct}% · -${dropSets} set(s) · Rest ${restSeconds}s` : `動態減量：重量 -${dropPct}% · 組數 -${dropSets} 組 · 休息 ${restSeconds}s`}</div>
+        ${exSummary}
+        <div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:10px;">
+          <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="padding:8px 10px;border-radius:10px;border:none;background:linear-gradient(135deg,#7c3aed,#6366f1);color:#fff;font-size:0.78rem;font-weight:800;cursor:pointer;">
+            ${isEn ? '⚡ Start Now' : '⚡ 套用並立即訓練'}
+          </button>
+          <button type="button" onclick="HoldOnAiCoach.savePendingRoutineToList()" style="padding:8px 10px;border-radius:10px;border:1px solid rgba(168,85,247,0.45);background:rgba(168,85,247,0.12);color:#e9d5ff;font-size:0.75rem;font-weight:700;cursor:pointer;white-space:nowrap;">
+            ${isEn ? '📋 Save to Routines' : '📋 加入課表檢視'}
+          </button>
+        </div>
       </div>
     `;
 
@@ -26901,20 +26993,25 @@ const HoldOnAiCoach = {
       ...trSwapNotes
     ].filter(Boolean);
 
-    const exChips = customExercises.map(ex => {
-      const rawEx = ex.name.split(' (')[0];
-      const dispEx = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(rawEx) : rawEx;
-      return `<span style="padding:3px 8px;border-radius:999px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.28);color:#bae6fd;font-size:0.72rem;">${this.escapeTraceHtml(dispEx)} <strong>${ex.sets.length}${isEn ? ' sets' : '組'}</strong></span>`;
-    }).join('');
+    const exChips = this._renderRoutinePreviewRows(customExercises, {
+      isEn,
+      accent: '#38bdf8',
+      restSeconds
+    });
 
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(56,189,248,0.34);">
-        <div style="font-size:0.76rem;font-weight:800;color:#38bdf8;margin-bottom:5px;">${isEn ? 'Custom Session Preview (saved routines unchanged)' : '當日臨時客製預覽（不影響常駐課表）'}</div>
-        <div style="font-size:0.75rem;color:#cbd5e1;margin-bottom:7px;">${this.escapeTraceHtml(badges.join(' · ') || (isEn ? 'Adapted dynamically for today' : '已依現場條件動態調整'))}</div>
-        <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;">${exChips}</div>
-        <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="width:100%;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#0284c7,#38bdf8);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          ${isEn ? '⚡ Start Custom Session Now' : '⚡ 以臨時客製版立即開始訓練'}
-        </button>
+        <div style="font-size:0.76rem;font-weight:800;color:#38bdf8;margin-bottom:4px;">${isEn ? 'Custom Session Preview (saved routines unchanged)' : '當日臨時客製預覽（不影響常駐課表）'}</div>
+        <div style="font-size:0.74rem;color:#cbd5e1;margin-bottom:6px;">${this.escapeTraceHtml(badges.join(' · ') || (isEn ? 'Adapted dynamically for today' : '已依現場條件動態調整'))}</div>
+        ${exChips}
+        <div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:10px;">
+          <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="padding:8px 10px;border-radius:10px;border:none;background:linear-gradient(135deg,#0284c7,#38bdf8);color:#fff;font-size:0.78rem;font-weight:800;cursor:pointer;">
+            ${isEn ? '⚡ Start Custom Session' : '⚡ 立即開始訓練'}
+          </button>
+          <button type="button" onclick="HoldOnAiCoach.savePendingRoutineToList()" style="padding:8px 10px;border-radius:10px;border:1px solid rgba(56,189,248,0.42);background:rgba(56,189,248,0.12);color:#bae6fd;font-size:0.75rem;font-weight:700;cursor:pointer;white-space:nowrap;">
+            ${isEn ? '📋 Save to Routines' : '📋 加入課表檢視'}
+          </button>
+        </div>
       </div>
     `;
 
