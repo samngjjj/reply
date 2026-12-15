@@ -7904,6 +7904,9 @@
       <h2 class="page-display-title">今日訓練</h2>
     </div>
 
+    <!-- AI Staged Workout Banner (from Voice/Chat) -->
+    <div id="ai-workout-draft-banner"></div>
+
     <!-- Next Scheduled Workout Photographic Banner -->
     <div id="next-workout-banner"></div>
 
@@ -17182,7 +17185,51 @@ function renderNextWorkoutBanner() {
   `;
 }
 
+function renderAiWorkoutDraftBanner() {
+  const el = document.getElementById('ai-workout-draft-banner');
+  if (!el) return;
+  const draft = (typeof HoldOnAiCoach !== 'undefined') ? HoldOnAiCoach.activeRoutineDraft : null;
+  if (!draft) {
+    el.innerHTML = '';
+    return;
+  }
+  const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+  const accent = draft.accent || '#38bdf8';
+  const rawTitle = draft.displayName || draft.routineName || '';
+  const esc = (typeof HoldOnAiCoach !== 'undefined' && HoldOnAiCoach.escapeTraceHtml)
+    ? (s) => HoldOnAiCoach.escapeTraceHtml(s)
+    : (s) => String(s || '');
+  const exRows = (typeof HoldOnAiCoach !== 'undefined' && HoldOnAiCoach._renderRoutinePreviewRows)
+    ? HoldOnAiCoach._renderRoutinePreviewRows(draft.previewExercises || [], {
+        isEn,
+        accent,
+        weightScale: draft.weightScale,
+        restSeconds: draft.restSeconds
+      })
+    : '';
+  el.innerHTML = `
+    <div style="margin-bottom:14px;padding:14px;border-radius:16px;background:linear-gradient(145deg,rgba(15,23,42,0.92),rgba(30,41,59,0.88));border:1px solid ${draft.kind === 'deload' ? 'rgba(168,85,247,0.45)' : 'rgba(56,189,248,0.45)'};box-shadow:0 10px 28px rgba(0,0,0,0.35);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+        <span style="font-size:0.74rem;font-weight:800;color:${accent};letter-spacing:0.01em;">${esc(draft.badge || (isEn ? '✨ AI Workout Ready' : '✨ AI 課表已就緒'))}</span>
+        <button type="button" onclick="HoldOnAiCoach.dismissRoutineDraft()" aria-label="Dismiss" style="background:rgba(255,255,255,0.08);border:none;color:#94a3b8;width:24px;height:24px;border-radius:999px;cursor:pointer;font-size:0.75rem;line-height:24px;">✕</button>
+      </div>
+      <div style="font-size:0.98rem;font-weight:800;color:#fff;margin-bottom:2px;">${esc(rawTitle)}</div>
+      ${draft.subtitle ? `<div style="font-size:0.74rem;color:#cbd5e1;margin-bottom:8px;">${esc(draft.subtitle)}</div>` : '<div style="margin-bottom:8px;"></div>'}
+      ${exRows}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
+        <button type="button" onclick="HoldOnAiCoach.applyRoutineDraft('${esc(draft.id)}', 'start')" style="padding:10px 10px;border-radius:11px;border:none;background:${draft.kind === 'deload' ? 'linear-gradient(135deg,#7c3aed,#6366f1)' : 'linear-gradient(135deg,#2563eb,#0ea5e9)'};color:#fff;font-size:0.78rem;font-weight:800;cursor:pointer;">
+          ${isEn ? '⚡ Add & Start Now' : '⚡ 加入課表並立即開始'}
+        </button>
+        <button type="button" onclick="HoldOnAiCoach.applyRoutineDraft('${esc(draft.id)}', 'later')" style="padding:10px 10px;border-radius:11px;border:1px solid rgba(148,163,184,0.35);background:rgba(255,255,255,0.06);color:#e2e8f0;font-size:0.78rem;font-weight:700;cursor:pointer;">
+          ${isEn ? '🕒 Save for Later' : '🕒 加入課表，稍後訓練'}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
 function renderRoutinesPage() {
+  renderAiWorkoutDraftBanner();
   renderNextWorkoutBanner();
   renderRecommendedSection();
   const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
@@ -17207,6 +17254,7 @@ function renderRoutinesPage() {
   userRoutines.forEach(r => {
     const card = document.createElement('div');
     card.className = 'routine-card';
+    card.setAttribute('data-routine-id', r.id);
 
     const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const chipsHtml = (r.exercises || []).map(item => {
@@ -17483,9 +17531,11 @@ function safeVibrate(pattern) {
 
 function startNewWorkout(name = "自由訓練", initialExercises = []) {
   if (typeof HoldOnAiCoach !== 'undefined') {
+    HoldOnAiCoach.activeRoutineDraft = null;
     if (typeof HoldOnAiCoach.clearPendingAction === 'function') HoldOnAiCoach.clearPendingAction();
     else { HoldOnAiCoach.pendingStartRoutine = null; HoldOnAiCoach.pendingAction = null; }
   }
+  if (typeof renderAiWorkoutDraftBanner === 'function') renderAiWorkoutDraftBanner();
   currentWorkout = {
     name: name,
     startTime: Date.now(),
@@ -17495,6 +17545,9 @@ function startNewWorkout(name = "自由訓練", initialExercises = []) {
 
   document.querySelectorAll('.view-content').forEach(el => el.classList.remove('active'));
   document.getElementById('view-active-workout').classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+  const navWo = document.getElementById('nav-workout');
+  if (navWo) navWo.classList.add('active');
   document.getElementById('finish-btn').style.display = 'block';
   document.getElementById('active-routine-name').innerText = name;
 
@@ -20814,6 +20867,16 @@ const HoldOnRecoveryEngine = {
 
     if (scoreEl) scoreEl.innerText = score;
     if (sleepMetricEl) sleepMetricEl.innerText = `${sleepHrs.toFixed(1)}h`;
+    const sliderInputEl = document.getElementById('sleep-range-input');
+    if (sliderInputEl) sliderInputEl.value = sleepHrs;
+    const sliderHrsEl = document.getElementById('slider-sleep-hours');
+    if (sliderHrsEl) sliderHrsEl.innerText = sleepHrs.toFixed(1);
+    const dotTagEl = document.getElementById('sleep-dot-tag');
+    if (dotTagEl) dotTagEl.innerText = sleepHrs >= 7.0 ? '(≥7h)' : '(<7h)';
+    document.querySelectorAll('#sleep-quality-chips .sleep-q-btn').forEach(chip => {
+      const oc = chip.getAttribute('onclick') || '';
+      chip.classList.toggle('active', oc.includes(`(${Math.round(quality)},`));
+    });
 
     if (badgeEl && noteEl) {
       const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
@@ -25154,6 +25217,8 @@ const HoldOnAiCoach = {
   isProcessing: false,
   pendingStartRoutine: null,
   pendingAction: null,
+  _routineDrafts: {},
+  activeRoutineDraft: null,
   _setCompletedTimer: null,
 
   setPendingAction(actionObj) {
@@ -25915,6 +25980,29 @@ const HoldOnAiCoach = {
       const activePendingNow = this.getActivePendingAction();
       if ((routing.intent === 'CONFIRM_START_WORKOUT' || routing.intent === 'CONFIRM_PENDING_ACTION') && activePendingNow) {
         agentResult = this.confirmPendingAction(text, false, null, routing);
+      } else if (
+        activePendingNow
+        && ['START_RECOMMENDED_ROUTINE', 'START_DELOAD_WORKOUT', 'START_CUSTOMIZED_WORKOUT'].includes(activePendingNow.type)
+        && /(?:稍後|晚點|等一下|遲啲|先加入|加入課表|先存|存起來|save.*later|train.*later|add.*routine)/i.test(text)
+        && !/(?:不用加入|不要加入|算了|cancel)/i.test(text)
+      ) {
+        const draftId = activePendingNow.payload && activePendingNow.payload.draftId;
+        const applied = this.applyRoutineDraft(draftId || null, 'later', true);
+        const isEnSave = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+        const savedTitle = (applied && applied.savedRoutine && applied.savedRoutine.name) || activePendingNow.routineName || activePendingNow.title || '';
+        const dispTitle = (isEnSave && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(savedTitle, { isRoutineName: true }) : savedTitle;
+        agentResult = {
+          agent: 'TrainingAgent',
+          reply: isEnSave
+            ? `Saved "${dispTitle}" to My Routines on your Training tab. Tap Start Workout whenever you're ready!`
+            : `已為您將【${savedTitle}】加入訓練頁面的「我的課表」，稍後隨時點擊「開始訓練」即可開練！`,
+          mcpTitle: isEnSave ? 'Saved to My Routines ✓' : '已加入我的課表 ✓',
+          mcpAction: isEnSave ? `Saved "${dispTitle}" for later ✓` : `已存入【${savedTitle}】待稍後訓練 ✓`,
+          thinkingSteps: [
+            { roleKey: 'router', agentLabel: isEnSave ? 'Intent' : '需求解析', text: isEnSave ? 'Detected save-routine-for-later intent' : '偵測到學員選擇先加入課表、稍後訓練' },
+            { roleKey: 'training', agentLabel: isEnSave ? 'Routines' : '課表儲存', text: isEnSave ? `Saved "${dispTitle}" & highlighted in Training tab` : `已將【${savedTitle}】加入我的課表並切至訓練頁面` }
+          ]
+        };
       } else if (routing.intent === 'RECOMMEND_ROUTINE') {
         agentResult = this.executeRecommendRoutineWorkflow(text, routing, memCtx, traceIdx);
       } else if (routing.intent === 'FINISH_WORKOUT') {
@@ -26242,12 +26330,30 @@ const HoldOnAiCoach = {
       if (match) chosenRoutine = match;
     }
 
+    const dispChosenName = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(chosenRoutine.name) : chosenRoutine.name;
+    const dispSetTitle = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(progSet.title) : progSet.title;
+    const dispBadge = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(progSet.badge || '') : (progSet.badge || '');
+    const restTimeLabel = chosenRoutine.restTime || 120;
+
+    const draft = this._registerRoutineDraft({
+      kind: 'recommend',
+      routineId: chosenRoutine.id,
+      routineName: chosenRoutine.name,
+      displayName: isEn ? dispChosenName : chosenRoutine.name,
+      badge: isEn ? '✨ AI Recommended Split Ready' : '✨ AI 推薦課表已就緒',
+      subtitle: isEn ? `${clonedRoutines.length}-Day Split · ${dispSetTitle}` : `共 ${clonedRoutines.length} 天完整課表 · ${progSet.title}`,
+      accent: '#38bdf8',
+      restSeconds: restTimeLabel,
+      previewExercises: chosenRoutine.exercises || []
+    });
+
     this.setPendingAction({
       type: 'START_RECOMMENDED_ROUTINE',
       title: chosenRoutine.name,
       routineId: chosenRoutine.id,
       routineName: chosenRoutine.name,
       payload: {
+        draftId: draft.id,
         routineId: chosenRoutine.id,
         routineName: chosenRoutine.name,
         setTitle: progSet.title,
@@ -26256,11 +26362,6 @@ const HoldOnAiCoach = {
       }
     });
 
-    const dispChosenName = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(chosenRoutine.name) : chosenRoutine.name;
-    const dispSetTitle = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(progSet.title) : progSet.title;
-    const dispBadge = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(progSet.badge || '') : (progSet.badge || '');
-
-    const restTimeLabel = chosenRoutine.restTime || 120;
     const exPreview = this._renderRoutinePreviewRows(chosenRoutine.exercises || [], {
       isEn,
       accent: '#38bdf8',
@@ -26275,9 +26376,14 @@ const HoldOnAiCoach = {
         </div>
         <div style="font-size:0.84rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">${isEn ? `Up Next: ${this.escapeTraceHtml(dispChosenName)}` : `首選開練：${this.escapeTraceHtml(chosenRoutine.name)}`}</div>
         ${exPreview}
-        <button type="button" onclick="HoldOnAiCoach.confirmAndStartPendingRoutine('', true)" style="width:100%;margin-top:10px;padding:8px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#2563eb,#0ea5e9);color:#fff;font-size:0.8rem;font-weight:800;cursor:pointer;">
-          ${isEn ? `⚡ Start Workout Now (${this.escapeTraceHtml(dispChosenName)})` : `⚡ 立即開始訓練（${this.escapeTraceHtml(chosenRoutine.name)}）`}
-        </button>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:10px;">
+          <button type="button" onclick="HoldOnAiCoach.applyRoutineDraft('${this.escapeTraceHtml(draft.id)}', 'start')" style="padding:8px 10px;border-radius:10px;border:none;background:linear-gradient(135deg,#2563eb,#0ea5e9);color:#fff;font-size:0.78rem;font-weight:800;cursor:pointer;">
+            ${isEn ? '⚡ Add & Start Now' : '⚡ 加入課表並立即開始'}
+          </button>
+          <button type="button" onclick="HoldOnAiCoach.applyRoutineDraft('${this.escapeTraceHtml(draft.id)}', 'later')" style="padding:8px 10px;border-radius:10px;border:1px solid rgba(56,189,248,0.42);background:rgba(56,189,248,0.12);color:#bae6fd;font-size:0.75rem;font-weight:700;cursor:pointer;white-space:nowrap;">
+            ${isEn ? '🕒 Save for Later' : '🕒 加入課表，稍後訓練'}
+          </button>
+        </div>
       </div>
     `;
 
@@ -26418,41 +26524,136 @@ const HoldOnAiCoach = {
     `;
   },
 
-  savePendingRoutineToList() {
+  _registerRoutineDraft(draftObj) {
+    const id = 'draft_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    const stored = { ...draftObj, id, createdAt: Date.now() };
+    this._routineDrafts[id] = stored;
+    this.activeRoutineDraft = stored;
+    if (typeof renderAiWorkoutDraftBanner === 'function') renderAiWorkoutDraftBanner();
+    return stored;
+  },
+
+  dismissRoutineDraft() {
+    this.activeRoutineDraft = null;
+    if (typeof renderAiWorkoutDraftBanner === 'function') renderAiWorkoutDraftBanner();
+  },
+
+  applyRoutineDraft(draftId = null, mode = 'start', fromText = false) {
     const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
-    const pending = this.getActivePendingAction();
-    if (!pending || !pending.payload || !Array.isArray(pending.payload.exercises)) return false;
-    const rawName = pending.payload.routineName || pending.routineName || pending.title || (isEn ? 'AI Custom Routine' : 'AI 客製課表');
-    const convertedEx = pending.payload.exercises.map(ex => ({
-      id: ex.id,
-      name: ex.name,
-      defaultSets: (ex.sets || ex.defaultSets || []).map(s => ({
-        tag: s.tag || 'N',
-        weight: Number(s.weight || 0),
-        reps: Number(s.reps || 10)
-      }))
-    }));
-    const newRoutine = {
-      id: 'r_ai_saved_' + Date.now(),
-      name: rawName,
-      restTime: (pending.payload.exercises[0] && pending.payload.exercises[0].restTime) || 120,
-      exercises: convertedEx
-    };
-    if (typeof userRoutines !== 'undefined' && Array.isArray(userRoutines)) {
-      userRoutines = [newRoutine, ...userRoutines.filter(r => r.name !== rawName)];
-      if (typeof saveRoutinesToStorage === 'function') saveRoutinesToStorage();
-      if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
+    let draft = (draftId && this._routineDrafts[draftId]) || this.activeRoutineDraft;
+    if (!draft) {
+      const pending = this.getActivePendingAction();
+      if (pending && (pending.routineId || (pending.payload && Array.isArray(pending.payload.exercises)))) {
+        draft = {
+          id: (pending.payload && pending.payload.draftId) || ('draft_' + Date.now()),
+          routineId: pending.routineId || (pending.payload && pending.payload.routineId) || null,
+          routineName: (pending.payload && pending.payload.routineName) || pending.routineName || pending.title || (isEn ? 'AI Workout' : 'AI 課表'),
+          restSeconds: (pending.payload && pending.payload.restSeconds) || 120,
+          previewExercises: (pending.payload && pending.payload.exercises) || [],
+          sessionExercises: (pending.payload && pending.payload.exercises) || null
+        };
+      }
     }
+    if (!draft) return null;
+
+    let savedRoutine = (draft.routineId && Array.isArray(userRoutines))
+      ? userRoutines.find(r => r.id === draft.routineId)
+      : null;
+
+    if (!savedRoutine) {
+      const srcEx = Array.isArray(draft.sessionExercises) && draft.sessionExercises.length > 0
+        ? draft.sessionExercises
+        : (Array.isArray(draft.previewExercises) ? draft.previewExercises : []);
+      const convertedEx = srcEx.map(ex => ({
+        id: ex.id,
+        name: ex.name,
+        defaultSets: (ex.sets || ex.defaultSets || []).map(s => ({
+          tag: s.tag || 'N',
+          weight: Number(s.weight || 0),
+          reps: Number(s.reps || 10)
+        }))
+      }));
+      savedRoutine = {
+        id: 'r_ai_saved_' + Date.now(),
+        name: draft.routineName || (isEn ? 'AI Custom Routine' : 'AI 客製課表'),
+        restTime: draft.restSeconds || (srcEx[0] && srcEx[0].restTime) || 120,
+        exercises: convertedEx
+      };
+      if (typeof ensureRoutineHasWarmup === 'function') ensureRoutineHasWarmup(savedRoutine);
+      if (typeof userRoutines !== 'undefined' && Array.isArray(userRoutines)) {
+        userRoutines = [savedRoutine, ...userRoutines.filter(r => r.name !== savedRoutine.name)];
+        if (typeof saveRoutinesToStorage === 'function') saveRoutinesToStorage();
+      }
+      draft.routineId = savedRoutine.id;
+    }
+
+    this.activeRoutineDraft = null;
     this.clearPendingAction();
-    if (typeof switchTab === 'function') switchTab('workout');
-    if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
-      CoachChatBottomSheet.close();
+    if (typeof renderAiWorkoutDraftBanner === 'function') renderAiWorkoutDraftBanner();
+
+    if (mode === 'later') {
+      if (!currentWorkout && typeof switchTab === 'function') switchTab('workout');
+      else if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
+
+      if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+        CoachChatBottomSheet.close();
+      }
+
+      setTimeout(() => {
+        const cardEl = document.querySelector(`.routine-card[data-routine-id="${savedRoutine.id}"]`);
+        if (cardEl) {
+          cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const prevBorder = cardEl.style.borderColor;
+          const prevShadow = cardEl.style.boxShadow;
+          cardEl.style.borderColor = '#38bdf8';
+          cardEl.style.boxShadow = '0 0 0 2px rgba(56,189,248,0.45)';
+          setTimeout(() => {
+            cardEl.style.borderColor = prevBorder;
+            cardEl.style.boxShadow = prevShadow;
+          }, 2200);
+        }
+      }, 150);
+
+      const dispName = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(savedRoutine.name, { isRoutineName: true }) : savedRoutine.name;
+      const bannerMsg = isEn
+        ? `Added "${dispName}" to My Routines — train anytime ✓`
+        : `已加入【${savedRoutine.name}】至我的課表，稍後隨時可開始訓練 ✓`;
+      if (typeof showSafetyBanner === 'function') showSafetyBanner(bannerMsg, 'success');
+      if (!fromText) this.updateBarSpeech(isEn ? `"${bannerMsg}"` : `「${bannerMsg}」`);
+      return { savedRoutine, mode: 'later' };
     }
-    const dispName = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(rawName, { isRoutineName: true }) : rawName;
-    if (typeof showSafetyBanner === 'function') {
-      showSafetyBanner(isEn ? `Saved "${dispName}" to My Routines ✓` : `已將【${rawName}】加入我的課表 ✓`, 'success');
+
+    // mode === 'start'
+    if (Array.isArray(draft.sessionExercises) && draft.sessionExercises.length > 0 && typeof startNewWorkout === 'function') {
+      startNewWorkout(savedRoutine.name, draft.sessionExercises);
+    } else if (typeof startWorkoutFromRoutine === 'function') {
+      startWorkoutFromRoutine(savedRoutine.id);
     }
-    return true;
+
+    if (!fromText) {
+      const dispName = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(savedRoutine.name, { isRoutineName: true }) : savedRoutine.name;
+      const startMsg = isEn
+        ? `Saved & started "${dispName}" — stay controlled on every set!`
+        : `已加入課表並立即開始【${savedRoutine.name}】，請依節奏完成每一組！`;
+      if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+        this.appendMessage('coach', startMsg, {
+          mcpTitle: isEn ? 'Added & Started ✓' : '已加入課表並開練 ✓',
+          mcpAction: isEn ? `Started "${dispName}" ✓` : `已啟動【${savedRoutine.name}】✓`,
+          ragCitation: isEn ? 'Personal Coach' : '私人教練'
+        });
+        setTimeout(() => {
+          if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
+            CoachChatBottomSheet.close();
+          }
+        }, 350);
+      }
+      this.updateBarSpeech(isEn ? `"${startMsg}"` : `「${startMsg}」`);
+    }
+    return { savedRoutine, mode: 'start' };
+  },
+
+  savePendingRoutineToList() {
+    return Boolean(this.applyRoutineDraft(null, 'later'));
   },
 
   _cloneRoutineExercisesForSession(exList = [], opts = {}) {
@@ -26719,9 +26920,9 @@ const HoldOnAiCoach = {
       }
     } catch (e) {}
 
-    if (typeof switchTab === 'function') switchTab('recovery');
-
-    let baseRoutine = (Array.isArray(userRoutines) && userRoutines.length > 0) ? userRoutines[0] : null;
+    let baseRoutine = (Array.isArray(userRoutines) && userRoutines.length > 0)
+      ? (userRoutines.find(r => !String(r.id || '').startsWith('r_ai_saved_')) || userRoutines[0])
+      : null;
     if (!baseRoutine && typeof getRecommendedProgramSet === 'function') {
       const u = (typeof currentActiveUser !== 'undefined' && currentActiveUser) ? currentActiveUser : {};
       const ps = getRecommendedProgramSet(u.gender || 'male', u.goal || 'muscle', u.experience || 'intermediate');
@@ -26737,14 +26938,31 @@ const HoldOnAiCoach = {
     const deloadName = isEn ? `${baseName} (Light Recovery)` : `${baseName}（減量恢復版）`;
     const dropPct = Math.round((1 - weightScale) * 100);
 
+    const draft = this._registerRoutineDraft({
+      kind: 'deload',
+      routineName: deloadName,
+      displayName: deloadName,
+      badge: isEn ? `✨ AI Recovery Deload Ready (${sleepHrs}h sleep)` : `✨ AI 減量恢復課表已就緒（睡眠 ${sleepHrs}h）`,
+      subtitle: isEn ? `Load -${dropPct}% · -${dropSets} set(s) · Rest ${restSeconds}s` : `重量 -${dropPct}% · 組數 -${dropSets} 組 · 休息 ${restSeconds}s`,
+      accent: '#c084fc',
+      weightScale,
+      restSeconds,
+      previewExercises: deloadExercises,
+      sessionExercises: deloadExercises
+    });
+
+    if (typeof switchTab === 'function') switchTab('workout');
+
     this.setPendingAction({
       type: 'START_DELOAD_WORKOUT',
       title: deloadName,
       routineName: deloadName,
       payload: {
+        draftId: draft.id,
         routineName: deloadName,
         sleepHours: sleepHrs,
         readinessScore: readiness,
+        restSeconds,
         exercises: deloadExercises
       }
     });
@@ -26762,11 +26980,11 @@ const HoldOnAiCoach = {
         <div style="font-size:0.78rem;font-weight:700;color:#f8fafc;margin-bottom:6px;">${isEn ? `Deload: Load -${dropPct}% · -${dropSets} set(s) · Rest ${restSeconds}s` : `動態減量：重量 -${dropPct}% · 組數 -${dropSets} 組 · 休息 ${restSeconds}s`}</div>
         ${exSummary}
         <div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:10px;">
-          <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="padding:8px 10px;border-radius:10px;border:none;background:linear-gradient(135deg,#7c3aed,#6366f1);color:#fff;font-size:0.78rem;font-weight:800;cursor:pointer;">
-            ${isEn ? '⚡ Start Now' : '⚡ 套用並立即訓練'}
+          <button type="button" onclick="HoldOnAiCoach.applyRoutineDraft('${this.escapeTraceHtml(draft.id)}', 'start')" style="padding:8px 10px;border-radius:10px;border:none;background:linear-gradient(135deg,#7c3aed,#6366f1);color:#fff;font-size:0.78rem;font-weight:800;cursor:pointer;">
+            ${isEn ? '⚡ Add & Start Now' : '⚡ 加入課表並立即開始'}
           </button>
-          <button type="button" onclick="HoldOnAiCoach.savePendingRoutineToList()" style="padding:8px 10px;border-radius:10px;border:1px solid rgba(168,85,247,0.45);background:rgba(168,85,247,0.12);color:#e9d5ff;font-size:0.75rem;font-weight:700;cursor:pointer;white-space:nowrap;">
-            ${isEn ? '📋 Save to Routines' : '📋 加入課表檢視'}
+          <button type="button" onclick="HoldOnAiCoach.applyRoutineDraft('${this.escapeTraceHtml(draft.id)}', 'later')" style="padding:8px 10px;border-radius:10px;border:1px solid rgba(168,85,247,0.45);background:rgba(168,85,247,0.12);color:#e9d5ff;font-size:0.75rem;font-weight:700;cursor:pointer;white-space:nowrap;">
+            ${isEn ? '🕒 Save for Later' : '🕒 加入課表，稍後訓練'}
           </button>
         </div>
       </div>
@@ -26774,19 +26992,19 @@ const HoldOnAiCoach = {
 
     const llmReply = (routing && typeof routing.coachReply === 'string' && routing.coachReply.trim()) ? routing.coachReply.trim() : '';
     const reply = llmReply || (isEn
-      ? `Logged ${sleepHrs}h sleep to Recovery (Readiness ${readiness}/100) and generated a Light Recovery version of today's workout (-${dropPct}% load, -${dropSets} set(s), ${restSeconds}s rest). Want to start with this lighter plan?`
-      : `已將昨晚 ${sleepHrs} 小時睡眠寫入恢復頁面（準備度 ${readiness} 分），並將今日課表調整為【減量恢復版】（重量降低 ${dropPct}%、減少 ${dropSets} 組、組間休息延長至 ${restSeconds} 秒）。要使用這套輕量減壓版立即開始訓練嗎？`);
+      ? `Logged ${sleepHrs}h sleep to Recovery (Readiness ${readiness}/100) and switched to Training with a Light Recovery workout (-${dropPct}% load, -${dropSets} set(s), ${restSeconds}s rest). Start now or save it for later?`
+      : `已將昨晚 ${sleepHrs} 小時睡眠寫入恢復紀錄（準備度 ${readiness} 分），並為您切換至訓練頁面呈現【減量恢復版】課表（重量 -${dropPct}%、-${dropSets} 組、組休 ${restSeconds} 秒）。要立即加入並開始訓練，或先存入課表稍後再練？`);
 
     return {
       agent: 'RecoveryAgent',
       reply,
-      mcpTitle: isEn ? 'Recovery Synced × Deload Plan' : '恢復寫入 × 自動減量開練',
-      mcpAction: isEn ? `Logged ${sleepHrs}h (${readiness}/100) · Load -${dropPct}%` : `睡眠 ${sleepHrs}h（${readiness}分）已存檔 · 重量 -${dropPct}%`,
+      mcpTitle: isEn ? 'Recovery Synced × Training Ready' : '恢復寫入 × 訓練課表已就緒',
+      mcpAction: isEn ? `Logged ${sleepHrs}h (${readiness}/100) · Staged on Training` : `睡眠 ${sleepHrs}h（${readiness}分）已寫入 · 課表已顯示於訓練頁`,
       customHtml,
       thinkingSteps: [
         { roleKey: 'router', agentLabel: isEn ? 'Intent' : '需求解析', text: isEn ? `Detected fatigue / sleep signal (${sleepHrs}h)` : `識別疲勞／睡眠狀態（${sleepHrs}h）` },
-        { roleKey: 'recovery', agentLabel: isEn ? 'Recovery' : '恢復顧問', text: isEn ? `Saved sleep & readiness (${readiness}/100)` : `寫入睡眠與準備度（${readiness} 分）並切換至恢復分頁` },
-        { roleKey: 'training', agentLabel: isEn ? 'Training' : '訓練顧問', text: isEn ? `Built temporary deload (-${dropPct}% load, -${dropSets} sets)` : `生成 -${dropPct}% 負重、-${dropSets} 組數之臨時減量版` }
+        { roleKey: 'recovery', agentLabel: isEn ? 'Recovery' : '恢復顧問', text: isEn ? `Saved sleep & readiness (${readiness}/100) and switched to Training tab` : `寫入睡眠與準備度（${readiness} 分）並切換至訓練分頁` },
+        { roleKey: 'training', agentLabel: isEn ? 'Training' : '訓練顧問', text: isEn ? `Staged deload plan (-${dropPct}% load, -${dropSets} sets) for Start or Save` : `生成 -${dropPct}% 負重、-${dropSets} 組減量課表待立即開始或稍後訓練` }
       ]
     };
   },
@@ -26914,8 +27132,12 @@ const HoldOnAiCoach = {
     const targetDayNum = (ap.targetDay && !Number.isNaN(Number(ap.targetDay))) ? Number(ap.targetDay) : (dayMatch ? parseInt(dayMatch[1], 10) : null);
     let targetRoutine = pool[0] || { name: '今日客製訓練', restTime: 120, exercises: [{ id: 'bp', defaultSets: [{ weight: 60, reps: 8 }, { weight: 60, reps: 8 }] }] };
     const muscleHint = String(ap.targetMuscle || '').toLowerCase();
-    if (targetDayNum && pool[targetDayNum - 1]) {
-      targetRoutine = pool[targetDayNum - 1];
+    if (targetDayNum) {
+      const dayRe = new RegExp(`day\\s*${targetDayNum}\\b|第\\s*${targetDayNum}\\s*天`, 'i');
+      const byName = pool.find(r => !String(r.id || '').startsWith('r_ai_saved_') && dayRe.test(r.name || ''))
+        || pool.find(r => dayRe.test(r.name || ''));
+      if (byName) targetRoutine = byName;
+      else if (pool[targetDayNum - 1]) targetRoutine = pool[targetDayNum - 1];
     } else if (muscleHint === 'legs' || muscleHint === 'lower' || /腿|下肢|leg/i.test(t)) {
       const m = pool.find(r => /腿|下肢|lower|leg/i.test(r.name || '') || (r.exercises || []).some(e => e.id === 'sq'));
       if (m) targetRoutine = m;
@@ -26979,19 +27201,32 @@ const HoldOnAiCoach = {
       : (shortTime ? (isEn ? `${timeMin || 30}m Express` : `${timeMin || 30}分鐘快操版`) : (isEn ? 'Equipment Swap' : '器材替代版'));
     const baseTName = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(targetRoutine.name) : targetRoutine.name;
     const customName = isEn ? `${baseTName} (${labelSuffix})` : `${targetRoutine.name}（${labelSuffix}）`;
-
-    this.setPendingAction({
-      type: 'START_CUSTOMIZED_WORKOUT',
-      title: customName,
-      routineName: customName,
-      payload: { routineName: customName, exercises: customExercises }
-    });
-
     const trSwapNotes = isEn && typeof HoldOnI18n !== 'undefined' ? swapNotes.map(n => HoldOnI18n.tr(n)) : swapNotes;
     const badges = [
       shortTime ? (isEn ? `Rest ${restSeconds}s · ${maxWorkingSets || 2} sets` : `休息 ${restSeconds}s · 精簡 ${maxWorkingSets || 2} 組`) : (restSeconds !== (targetRoutine.restTime || 120) ? (isEn ? `Rest ${restSeconds}s` : `休息 ${restSeconds}s`) : ''),
       ...trSwapNotes
     ].filter(Boolean);
+
+    const draft = this._registerRoutineDraft({
+      kind: 'custom',
+      routineName: customName,
+      displayName: customName,
+      badge: isEn ? '✨ AI Custom Session Ready' : '✨ AI 客製課表已就緒',
+      subtitle: badges.join(' · ') || (isEn ? 'Adapted dynamically for today' : '已依現場條件動態調整'),
+      accent: '#38bdf8',
+      restSeconds,
+      previewExercises: customExercises,
+      sessionExercises: customExercises
+    });
+
+    if (typeof switchTab === 'function') switchTab('workout');
+
+    this.setPendingAction({
+      type: 'START_CUSTOMIZED_WORKOUT',
+      title: customName,
+      routineName: customName,
+      payload: { draftId: draft.id, routineName: customName, restSeconds, exercises: customExercises }
+    });
 
     const exChips = this._renderRoutinePreviewRows(customExercises, {
       isEn,
@@ -27001,15 +27236,15 @@ const HoldOnAiCoach = {
 
     const customHtml = `
       <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,0.72);border:1px solid rgba(56,189,248,0.34);">
-        <div style="font-size:0.76rem;font-weight:800;color:#38bdf8;margin-bottom:4px;">${isEn ? 'Custom Session Preview (saved routines unchanged)' : '當日臨時客製預覽（不影響常駐課表）'}</div>
+        <div style="font-size:0.76rem;font-weight:800;color:#38bdf8;margin-bottom:4px;">${isEn ? 'Custom Session Ready on Training Tab' : '已於訓練頁面準備好今日客製課表'}</div>
         <div style="font-size:0.74rem;color:#cbd5e1;margin-bottom:6px;">${this.escapeTraceHtml(badges.join(' · ') || (isEn ? 'Adapted dynamically for today' : '已依現場條件動態調整'))}</div>
         ${exChips}
         <div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:10px;">
-          <button type="button" onclick="HoldOnAiCoach.confirmPendingAction('', true)" style="padding:8px 10px;border-radius:10px;border:none;background:linear-gradient(135deg,#0284c7,#38bdf8);color:#fff;font-size:0.78rem;font-weight:800;cursor:pointer;">
-            ${isEn ? '⚡ Start Custom Session' : '⚡ 立即開始訓練'}
+          <button type="button" onclick="HoldOnAiCoach.applyRoutineDraft('${this.escapeTraceHtml(draft.id)}', 'start')" style="padding:8px 10px;border-radius:10px;border:none;background:linear-gradient(135deg,#0284c7,#38bdf8);color:#fff;font-size:0.78rem;font-weight:800;cursor:pointer;">
+            ${isEn ? '⚡ Add & Start Now' : '⚡ 加入課表並立即開始'}
           </button>
-          <button type="button" onclick="HoldOnAiCoach.savePendingRoutineToList()" style="padding:8px 10px;border-radius:10px;border:1px solid rgba(56,189,248,0.42);background:rgba(56,189,248,0.12);color:#bae6fd;font-size:0.75rem;font-weight:700;cursor:pointer;white-space:nowrap;">
-            ${isEn ? '📋 Save to Routines' : '📋 加入課表檢視'}
+          <button type="button" onclick="HoldOnAiCoach.applyRoutineDraft('${this.escapeTraceHtml(draft.id)}', 'later')" style="padding:8px 10px;border-radius:10px;border:1px solid rgba(56,189,248,0.42);background:rgba(56,189,248,0.12);color:#bae6fd;font-size:0.75rem;font-weight:700;cursor:pointer;white-space:nowrap;">
+            ${isEn ? '🕒 Save for Later' : '🕒 加入課表，稍後訓練'}
           </button>
         </div>
       </div>
@@ -27185,15 +27420,16 @@ const HoldOnAiCoach = {
     } else if (ptype === 'START_DELOAD_WORKOUT' || ptype === 'START_CUSTOMIZED_WORKOUT') {
       const rName = payload.routineName || pending.title || (isEn ? 'Custom Workout' : '客製訓練課表');
       const exs = Array.isArray(payload.exercises) ? payload.exercises : [];
-      if (typeof startNewWorkout === 'function') startNewWorkout(rName, exs);
+      const applied = this.applyRoutineDraft(payload.draftId || null, 'start', true);
+      if (!applied && typeof startNewWorkout === 'function') startNewWorkout(rName, exs);
       setTimeout(() => {
         if (typeof CoachChatBottomSheet !== 'undefined' && CoachChatBottomSheet.isOpen) {
           CoachChatBottomSheet.close();
         }
       }, 650);
       const reply = isEn
-        ? `Let's get started! Launching "${rName}" with your adjusted sets and rest tempo.`
-        : `沒問題，馬上開始！已為您啟動【${rName}】，請依照調整後的組數與休息節奏安心開始訓練！`;
+        ? `Let's get started! Added & launched "${rName}" with your adjusted sets and rest tempo.`
+        : `沒問題，馬上開始！已為您加入課表並啟動【${rName}】，請依照調整後的組數與休息節奏安心訓練！`;
       resObj = {
         agent: 'TrainingAgent',
         reply,
