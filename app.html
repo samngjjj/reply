@@ -485,13 +485,17 @@
       min-width: 0;
     }
     .next-workout-label {
-      display: inline-flex;
+      display: flex;
       align-items: center;
       gap: 6px;
       font-size: 0.72rem;
       font-weight: 700;
       color: #8b97ad;
       margin-bottom: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
     }
     .next-workout-dot {
       width: 6px;
@@ -6604,7 +6608,7 @@
     }
 
     .settings-category-sidebar {
-      width: 106px;
+      width: 114px;
       flex-shrink: 0;
       background: rgba(10, 15, 26, 0.7);
       border-right: 1px solid rgba(255, 255, 255, 0.08);
@@ -6670,7 +6674,16 @@
     }
     .cat-btn-label {
       white-space: nowrap;
-      letter-spacing: 0.2px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+      flex: 1;
+      letter-spacing: 0.1px;
+    }
+    html[lang="en"] .category-nav-btn {
+      font-size: 0.72rem;
+      gap: 5px;
+      padding: 10px 7px;
     }
 
     .settings-sidebar-footer {
@@ -10231,21 +10244,10 @@
             </div>
             <div style="font-size:0.7rem; color:var(--text-muted); margin-top:4px;">支援聽懂廣東話與國語提問，教練一律以標準繁體中文書面語回覆</div>
 
-            <!-- STT Input Picker -->
-            <label class="form-label" style="margin-bottom:6px; margin-top:12px;">語音輸入語言</label>
-            <div class="settings-segmented-group" style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px;">
-              <button type="button" class="settings-segment-btn" id="stt-lang-btn-auto" onclick="HoldOnVoiceEngine.setSttLanguage('auto')">
-                <span>自動（粵／國／英）</span>
-              </button>
-              <button type="button" class="settings-segment-btn" id="stt-lang-btn-yue" onclick="HoldOnVoiceEngine.setSttLanguage('zh-HK')">
-                <span>廣東話</span>
-              </button>
-              <button type="button" class="settings-segment-btn" id="stt-lang-btn-zh" onclick="HoldOnVoiceEngine.setSttLanguage('cmn-Hant-TW')">
-                <span>國語</span>
-              </button>
-              <button type="button" class="settings-segment-btn" id="stt-lang-btn-en" onclick="HoldOnVoiceEngine.setSttLanguage('en-US')">
-                <span>English</span>
-              </button>
+            <!-- STT Auto-Detection Status (no manual switching required) -->
+            <div style="margin-top:12px; padding:8px 10px; border-radius:10px; background:rgba(59,130,246,0.08); border:1px solid rgba(59,130,246,0.2); font-size:0.74rem; color:#cbd5e1; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+              <span style="font-weight:700;">語音輸入語言</span>
+              <span style="font-size:0.7rem; color:#60a5fa; font-weight:700;">自動辨識（廣東話／國語／英文）</span>
             </div>
 
             <!-- STT Engine Mode Picker -->
@@ -14119,32 +14121,36 @@ const HoldOnMemoryEngine = {
   },
 
   renderOwnMemoriesInSettings() {
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const uid = getCurrentUserId();
     const uidTag = document.getElementById('settings-memory-uid-tag');
     const listEl = document.getElementById('settings-my-memories-list');
     const memories = (this.cachedUserId === uid && Array.isArray(this.cachedMemories)) ? this.cachedMemories : [];
     if (uidTag) {
-      uidTag.innerText = `${memories.length} 筆`;
+      uidTag.innerText = isEn ? `${memories.length} items` : `${memories.length} 筆`;
     }
     if (!listEl) return;
 
     if (memories.length === 0) {
-      listEl.innerHTML = '<div style="font-size:0.74rem; color:#64748b; padding:6px 0;">尚無偏好記憶</div>';
+      listEl.innerHTML = `<div style="font-size:0.74rem; color:#64748b; padding:6px 0;">${isEn ? 'No saved memories yet' : '尚無偏好記憶'}</div>`;
       return;
     }
 
     const trashSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
     listEl.innerHTML = memories.map(m => {
-      const catLabel = String(this.getCategoryLabel(m.category) || '').replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\s*/u, '');
+      const rawCat = String(this.getCategoryLabel(m.category) || '').replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\s*/u, '');
+      const catLabel = isEn && typeof HoldOnI18n !== 'undefined' ? (HoldOnI18n.EXACT_MAP[rawCat] || rawCat) : rawCat;
+      const rawContent = String(m.content || m.memory_value || '');
+      const content = isEn && typeof HoldOnI18n !== 'undefined' ? HoldOnI18n.translateMemoryText(rawContent) : rawContent;
       return `
       <div class="memory-item-row" data-mem-id="${this.escapeHtml(m.id)}">
         <div style="flex:1; min-width:0;">
           <div style="margin-bottom:3px;">
             <span class="memory-cat-badge">${this.escapeHtml(catLabel)}</span>
           </div>
-          <div style="font-size:0.76rem; color:var(--text-main); line-height:1.45;">${this.escapeHtml(m.content || m.memory_value || '')}</div>
+          <div style="font-size:0.76rem; color:var(--text-main); line-height:1.45;">${this.escapeHtml(content)}</div>
         </div>
-        <button type="button" class="memory-del-btn" onclick="HoldOnMemoryEngine.deleteOwnMemory('${this.escapeHtml(m.id)}')" title="刪除記憶" aria-label="刪除記憶">${trashSvg}</button>
+        <button type="button" class="memory-del-btn" onclick="HoldOnMemoryEngine.deleteOwnMemory('${this.escapeHtml(m.id)}')" title="${isEn ? 'Delete memory' : '刪除記憶'}" aria-label="${isEn ? 'Delete memory' : '刪除記憶'}">${trashSvg}</button>
       </div>
     `;
     }).join('');
@@ -17084,17 +17090,18 @@ function renderNextWorkoutBanner() {
     : (userRoutines.length >= 4 ? 4 : 3);
   const gapDays = weeklyDays >= 5 ? 1 : (weeklyDays >= 3 ? 2 : 3);
 
+  const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
   const now = new Date();
   const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const weekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+  const weekdays = isEn ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] : ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
 
   const formatTargetDate = (d) => {
     const diff = Math.round((d.getTime() - todayMid.getTime()) / 86400000);
     const md = `${d.getMonth() + 1}/${d.getDate()}`;
     const wd = weekdays[d.getDay()];
-    if (diff <= 0) return `今天 · ${md} (${wd})`;
-    if (diff === 1) return `明天 · ${md} (${wd})`;
-    if (diff === 2) return `後天 · ${md} (${wd})`;
+    if (diff <= 0) return isEn ? `Today · ${md} (${wd})` : `今天 · ${md} (${wd})`;
+    if (diff === 1) return isEn ? `Tomorrow · ${md} (${wd})` : `明天 · ${md} (${wd})`;
+    if (diff === 2) return isEn ? `In 2d · ${md} (${wd})` : `後天 · ${md} (${wd})`;
     return `${md} (${wd})`;
   };
 
@@ -17125,44 +17132,47 @@ function renderNextWorkoutBanner() {
 
   let nextDate = new Date(todayMid.getTime());
   let isTodayReady = true;
-  let statusHint = '恢復完成，隨時開練';
+  let statusHint = isEn ? 'Recovered & ready to lift' : '恢復完成，隨時開練';
 
   if (lastDateMid) {
     const daysSince = Math.round((todayMid.getTime() - lastDateMid.getTime()) / 86400000);
     if (daysSince <= 0) {
       isTodayReady = false;
       nextDate = new Date(todayMid.getTime() + gapDays * 86400000);
-      statusHint = `今日已完訓，建議恢復 ${gapDays} 天`;
+      statusHint = isEn ? `Done today · Rest ${gapDays}d` : `今日已完訓，建議恢復 ${gapDays} 天`;
     } else if (daysSince < gapDays) {
       isTodayReady = false;
       nextDate = new Date(lastDateMid.getTime() + gapDays * 86400000);
-      statusHint = `距上次訓練 ${daysSince} 天，建議先休息`;
+      statusHint = isEn ? `${daysSince}d since last · Rest advised` : `距上次訓練 ${daysSince} 天，建議先休息`;
     } else {
       isTodayReady = true;
       nextDate = new Date(todayMid.getTime());
-      statusHint = `距上次訓練 ${daysSince} 天，狀態就緒`;
+      statusHint = isEn ? `${daysSince}d since last · Ready` : `距上次訓練 ${daysSince} 天，狀態就緒`;
     }
   }
 
-  const nextNameClean = nextRoutine
+  const nextNameRaw = nextRoutine
     ? String(nextRoutine.name || '').replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\s*/u, '').split(' (')[0]
     : '';
-  const subText = nextNameClean ? `建議：${nextNameClean}` : statusHint;
+  const nextNameClean = (isEn && nextNameRaw && typeof HoldOnI18n !== 'undefined')
+    ? HoldOnI18n.tr(nextNameRaw, { isRoutineName: true })
+    : nextNameRaw;
+  const subText = nextNameClean ? (isEn ? `Up next: ${nextNameClean}` : `建議：${nextNameClean}`) : statusHint;
   const actionBtn = nextRoutine
-    ? `<button type="button" class="next-workout-btn" onclick="startWorkoutFromRoutine('${nextRoutine.id}')">${isTodayReady ? '立即開練' : '提前開練'}</button>`
-    : `<button type="button" class="next-workout-btn" onclick="openRoutineCreationPicker()">選課表</button>`;
+    ? `<button type="button" class="next-workout-btn" onclick="startWorkoutFromRoutine('${nextRoutine.id}')">${isTodayReady ? (isEn ? 'Start' : '立即開練') : (isEn ? 'Start Early' : '提前開練')}</button>`
+    : `<button type="button" class="next-workout-btn" onclick="openRoutineCreationPicker()">${isEn ? 'Pick Plan' : '選課表'}</button>`;
 
   banner.innerHTML = `
     <div class="next-workout-card ${isTodayReady ? 'is-today' : ''}">
       <div class="next-workout-bg" aria-hidden="true">
-        <img src="./assets/onboarding/showcase-training.jpg" alt="槓鈴與重量訓練設備" loading="lazy" decoding="async" onerror="this.style.display='none'">
+        <img src="./assets/onboarding/showcase-training.jpg" alt="Training" loading="lazy" decoding="async" onerror="this.style.display='none'">
       </div>
       <div class="next-workout-meta">
         <div class="next-workout-label">
           <span class="next-workout-dot" aria-hidden="true"></span>
-          <span>下次訓練</span>
+          <span>${isEn ? 'Next Session' : '下次訓練'}</span>
           <span style="color:#64748b;">·</span>
-          <span>${isTodayReady ? '今日建議開練' : statusHint}</span>
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${isTodayReady ? (isEn ? 'Ready Today' : '今日建議開練') : statusHint}</span>
         </div>
         <div class="next-workout-when">${formatTargetDate(nextDate)}</div>
         <div class="next-workout-sub">${subText}</div>
@@ -17175,6 +17185,7 @@ function renderNextWorkoutBanner() {
 function renderRoutinesPage() {
   renderNextWorkoutBanner();
   renderRecommendedSection();
+  const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
   const container = document.getElementById('routines-list-container');
   container.innerHTML = '';
   document.getElementById('routines-count-badge').innerText = `${userRoutines.length}`;
@@ -17182,9 +17193,9 @@ function renderRoutinesPage() {
   if (userRoutines.length === 0) {
     container.innerHTML = `
       <div style="text-align:center; padding:34px 18px; color:var(--text-muted); background:var(--bg-card); border-radius:16px; border:1px dashed var(--border-color); margin-top:10px;">
-        <div style="font-weight:800; color:#f4f6fa; font-size:0.96rem; margin-bottom:6px;">尚無訓練課表</div>
-        <div style="font-size:0.78rem; color:#8b97ad; margin-bottom:16px;">依性別、目標與程度一鍵套用專屬課表</div>
-        <button class="btn-primary" onclick="openRoutineCreationPicker()" style="width:auto; display:inline-flex; padding:10px 22px; font-weight:800;">+ 新增課表</button>
+        <div style="font-weight:800; color:#f4f6fa; font-size:0.96rem; margin-bottom:6px;">${isEn ? 'No Routines Yet' : '尚無訓練課表'}</div>
+        <div style="font-size:0.78rem; color:#8b97ad; margin-bottom:16px;">${isEn ? 'Apply a tailored program based on your goal & experience' : '依性別、目標與程度一鍵套用專屬課表'}</div>
+        <button class="btn-primary" onclick="openRoutineCreationPicker()" style="width:auto; display:inline-flex; padding:10px 22px; font-weight:800;">${isEn ? '+ New Routine' : '+ 新增課表'}</button>
       </div>
     `;
     return;
@@ -17197,42 +17208,49 @@ function renderRoutinesPage() {
     const card = document.createElement('div');
     card.className = 'routine-card';
 
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const chipsHtml = (r.exercises || []).map(item => {
       const ex = findExerciseById(item.id);
       if (!ex) return '';
       const setsArr = Array.isArray(item.defaultSets) ? item.defaultSets : [];
       const warmCnt = setsArr.filter(s => s.tag === 'W').length;
       const workCnt = setsArr.length > 0 ? (setsArr.length - warmCnt) : 3;
-      const shortName = ex.name.split(' (')[0];
-      const countText = warmCnt > 0 ? `${warmCnt}熱+${workCnt}組` : `${workCnt}組`;
+      const enMatch = String(ex.name || '').match(/\(([^)]+)\)/);
+      const shortName = isEn ? (enMatch ? enMatch[1] : ex.name.split(' (')[0]) : ex.name.split(' (')[0];
+      const countText = isEn
+        ? (warmCnt > 0 ? `${warmCnt}W+${workCnt}S` : `${workCnt} sets`)
+        : (warmCnt > 0 ? `${warmCnt}熱+${workCnt}組` : `${workCnt}組`);
       return `<span class="routine-ex-chip">${shortName} <small>${countText}</small></span>`;
     }).filter(Boolean).join('');
 
     const previewBlock = chipsHtml 
       ? `<div class="routine-exercises-chips">${chipsHtml}</div>` 
-      : `<div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">尚未加入動作</div>`;
+      : `<div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">${isEn ? 'No exercises added yet' : '尚未加入動作'}</div>`;
 
     const restSec = r.restTime || 120;
     const restMinsDisplay = `${Math.floor(restSec / 60)}:${String(restSec % 60).padStart(2, '0')}`;
 
-    const cleanRoutineTitle = String(r.name || '').replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\s*/u, '');
+    const rawRoutineTitle = String(r.name || '').replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\s*/u, '');
+    const cleanRoutineTitle = (isEn && typeof HoldOnI18n !== 'undefined')
+      ? HoldOnI18n.tr(rawRoutineTitle, { isRoutineName: true })
+      : rawRoutineTitle;
     card.innerHTML = `
       <div class="routine-card-header">
         <div class="routine-name">${cleanRoutineTitle}</div>
         <div style="display:flex; gap:6px; flex-shrink:0;">
-          <button class="btn-icon-action" onclick="openRoutineEditor('${r.id}')" title="編輯課表" aria-label="編輯課表">${editSvg}</button>
-          <button class="btn-icon-action" onclick="deleteRoutine('${r.id}')" title="刪除課表" aria-label="刪除課表">${trashSvg}</button>
+          <button class="btn-icon-action" onclick="openRoutineEditor('${r.id}')" title="${isEn ? 'Edit Routine' : '編輯課表'}" aria-label="${isEn ? 'Edit Routine' : '編輯課表'}">${editSvg}</button>
+          <button class="btn-icon-action" onclick="deleteRoutine('${r.id}')" title="${isEn ? 'Delete Routine' : '刪除課表'}" aria-label="${isEn ? 'Delete Routine' : '刪除課表'}">${trashSvg}</button>
         </div>
       </div>
       ${previewBlock}
       <div class="routine-meta-row">
         <div class="routine-tags">
-          <span>休 ${restMinsDisplay}</span>
+          <span>${isEn ? 'Rest' : '休'} ${restMinsDisplay}</span>
           <span>·</span>
-          <span>${r.exercises.length} 動作</span>
+          <span>${r.exercises.length} ${isEn ? 'exercises' : '動作'}</span>
         </div>
         <button class="btn-start-routine" onclick="startWorkoutFromRoutine('${r.id}')">
-          <span>開始訓練</span>
+          <span>${isEn ? 'Start Workout' : '開始訓練'}</span>
         </button>
       </div>
     `;
@@ -20053,8 +20071,14 @@ const HoldOnCalendarEngine = {
     const monthLabel = document.getElementById('cal-month-label');
     if (!grid) return;
 
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     if (monthLabel) {
-      monthLabel.innerText = `${this.currentYear} 年 ${this.currentMonth} 月`;
+      if (isEn) {
+        const mNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        monthLabel.innerText = `${mNames[(this.currentMonth - 1) % 12]} ${this.currentYear}`;
+      } else {
+        monthLabel.innerText = `${this.currentYear} 年 ${this.currentMonth} 月`;
+      }
     }
 
     const firstDay = new Date(this.currentYear, this.currentMonth - 1, 1).getDay();
@@ -20139,13 +20163,14 @@ const HoldOnCalendarEngine = {
     const tagEl = document.getElementById('snapshot-status-tag');
     if (!titleEl) return;
 
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const parts = dateStr.split('-');
     const todayStr = getLocalDateStr();
     const isToday = (dateStr === todayStr);
 
-    titleEl.innerHTML = `<span>${parts[0]}年${parts[1]}月${parts[2]}日</span>`;
+    titleEl.innerHTML = isEn ? `<span>${parts[0]}-${parts[1]}-${parts[2]}</span>` : `<span>${parts[0]}年${parts[1]}月${parts[2]}日</span>`;
     if (tagEl) {
-      tagEl.innerText = isToday ? '今日' : '已歸檔';
+      tagEl.innerText = isToday ? (isEn ? 'Today' : '今日') : (isEn ? 'Archived' : '已歸檔');
       tagEl.className = isToday ? 'records-status-pill' : 'records-status-pill archived';
     }
 
@@ -20162,11 +20187,12 @@ const HoldOnCalendarEngine = {
         ? rec.workout.completedSets
         : (rec.workout.exercises ? rec.workout.exercises.reduce((acc, x) => acc + (x.sets ? x.sets.filter(s => s.completed).length : 0), 0) : 0);
       const exCount = rec.workout.exercises ? rec.workout.exercises.length : (rec.workout.exercisesCount || 0);
-      const cleanWorkoutName = String(rec.workout.name || '課表訓練')
+      const rawWorkoutName = String(rec.workout.name || (isEn ? 'Workout Session' : '課表訓練'))
         .replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\s*/u, '')
         .split(' (')[0];
+      const cleanWorkoutName = (isEn && typeof HoldOnI18n !== 'undefined') ? HoldOnI18n.tr(rawWorkoutName, { isRoutineName: true }) : rawWorkoutName;
 
-      if (wVol) wVol.innerText = volNum > 0 ? `${volNum.toLocaleString()} kg` : '已完成';
+      if (wVol) wVol.innerText = volNum > 0 ? `${volNum.toLocaleString()} kg` : (isEn ? 'Done' : '已完成');
 
       let wHtml = `
         <div style="margin-bottom:10px;">
@@ -20174,14 +20200,14 @@ const HoldOnCalendarEngine = {
             <div style="font-size:0.96rem; font-weight:800; color:#f4f6fa; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${cleanWorkoutName}</div>
             <button type="button" class="share-photo-btn" onclick="openCalendarRecordShare('${dateStr}')" style="padding:5px 10px; min-height:30px; font-size:0.72rem; flex-shrink:0;">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 15h8"/><path d="M9 11h6"/><path d="M10 7h4"/></svg>
-              <span>分享貼紙</span>
+              <span>${isEn ? 'Share' : '分享貼紙'}</span>
             </button>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.75rem; color:#8b97ad; font-variant-numeric:tabular-nums;">
             ${rec.workout.duration ? `<span>${rec.workout.duration}</span><span>·</span>` : ''}
-            <span>${totalCompletedSets} 組</span>
+            <span>${totalCompletedSets} ${isEn ? 'sets' : '組'}</span>
             <span>·</span>
-            <span>${exCount} 動作</span>
+            <span>${exCount} ${isEn ? 'exercises' : '動作'}</span>
             ${(rec.workout.prCount && rec.workout.prCount > 0) ? `<span style="color:#fbbf24; font-weight:800;">· ${rec.workout.prCount} PR</span>` : ''}
           </div>
         </div>
@@ -20189,13 +20215,14 @@ const HoldOnCalendarEngine = {
 
       if (rec.workout.exercises && rec.workout.exercises.length > 0) {
         const rowsHtml = rec.workout.exercises.map(ex => {
-          const shortName = String(ex.name || '').split(' (')[0];
+          const enMatch = String(ex.name || '').match(/\(([^)]+)\)/);
+          const shortName = isEn ? (enMatch ? enMatch[1] : String(ex.name || '').split(' (')[0]) : String(ex.name || '').split(' (')[0];
           const sets = Array.isArray(ex.sets) ? ex.sets : [];
           const doneSets = sets.filter(s => s.completed);
           const refSets = doneSets.length > 0 ? doneSets : sets;
           const maxW = refSets.reduce((m, s) => Math.max(m, Number(s.weight) || 0), 0);
           const hasPR = sets.some(s => s.isPR);
-          const setSummary = `${doneSets.length}/${sets.length}組${maxW > 0 ? ` · ${maxW}kg` : ''}`;
+          const setSummary = `${doneSets.length}/${sets.length}${isEn ? ' sets' : '組'}${maxW > 0 ? ` · ${maxW}kg` : ''}`;
           return `
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 0; border-top:1px solid rgba(255,255,255,0.05);">
               <span style="font-size:0.82rem; font-weight:700; color:#e2e8f0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${shortName}</span>
@@ -20205,32 +20232,33 @@ const HoldOnCalendarEngine = {
         }).join('');
 
         const detailHtml = rec.workout.exercises.map(ex => {
-          const shortName = String(ex.name || '').split(' (')[0];
+          const enMatch = String(ex.name || '').match(/\(([^)]+)\)/);
+          const shortName = isEn ? (enMatch ? enMatch[1] : String(ex.name || '').split(' (')[0]) : String(ex.name || '').split(' (')[0];
           const setsLine = (ex.sets || []).map((s, idx) => `${s.weight}kg×${s.reps}${s.completed ? '✓' : ''}`).join(' / ');
-          return `<div style="font-size:0.72rem; color:#94a3b8; padding:4px 0; line-height:1.45;"><strong style="color:#cbd5e1;">${shortName}</strong>：${setsLine || '無紀錄'}</div>`;
+          return `<div style="font-size:0.72rem; color:#94a3b8; padding:4px 0; line-height:1.45;"><strong style="color:#cbd5e1;">${shortName}</strong>${isEn ? ': ' : '：'}${setsLine || (isEn ? 'No logs' : '無紀錄')}</div>`;
         }).join('');
 
         wHtml += `
           <div>${rowsHtml}</div>
           <details style="margin-top:6px;">
-            <summary style="font-size:0.72rem; color:#64748b; cursor:pointer; user-select:none; list-style:none;">展開每組明細 ▾</summary>
+            <summary style="font-size:0.72rem; color:#64748b; cursor:pointer; user-select:none; list-style:none;">${isEn ? 'Show set details ▾' : '展開每組明細 ▾'}</summary>
             <div style="margin-top:6px; padding-top:6px; border-top:1px solid rgba(255,255,255,0.06); font-variant-numeric:tabular-nums;">${detailHtml}</div>
           </details>
         `;
       } else {
         wHtml += `
-          <div style="font-size:0.78rem; color:#8b97ad;">已完成 ${exCount} 個動作</div>
+          <div style="font-size:0.78rem; color:#8b97ad;">${isEn ? `Completed ${exCount} exercises` : `已完成 ${exCount} 個動作`}</div>
         `;
       }
       if (wBody) wBody.innerHTML = wHtml;
     } else {
-      if (wVol) wVol.innerText = '休息日';
+      if (wVol) wVol.innerText = isEn ? 'Rest Day' : '休息日';
       if (wBody) {
         wBody.innerHTML = `
           <div class="record-empty-box">
             <span style="font-size:2rem; margin-bottom:8px;">🏋️</span>
-            <div style="font-weight:800; color:#cbd5e1; font-size:0.9rem;">尚無訓練紀錄</div>
-            ${isToday ? `<button class="btn-primary" onclick="switchTab('workout')" style="max-width:160px; margin-top:12px; padding:8px 16px; font-size:0.8rem;">+ 開始訓練</button>` : ''}
+            <div style="font-weight:800; color:#cbd5e1; font-size:0.9rem;">${isEn ? 'No workout logged' : '尚無訓練紀錄'}</div>
+            ${isToday ? `<button class="btn-primary" onclick="switchTab('workout')" style="max-width:160px; margin-top:12px; padding:8px 16px; font-size:0.8rem;">${isEn ? '+ Start Workout' : '+ 開始訓練'}</button>` : ''}
           </div>
         `;
       }
@@ -20250,20 +20278,20 @@ const HoldOnCalendarEngine = {
 
       const delta = targetCal - calCount;
       const deltaTag = delta >= 0 
-        ? `<span style="color:#34d399; font-weight:700;">熱量赤字 -${delta} kcal (減脂優) 🟢</span>` 
-        : `<span style="color:#fbbf24; font-weight:700;">熱量盈餘 +${Math.abs(delta)} kcal 🟡</span>`;
+        ? `<span style="color:#34d399; font-weight:700;">${isEn ? `Deficit -${delta} kcal 🟢` : `熱量赤字 -${delta} kcal (減脂優) 🟢`}</span>` 
+        : `<span style="color:#fbbf24; font-weight:700;">${isEn ? `Surplus +${Math.abs(delta)} kcal 🟡` : `熱量盈餘 +${Math.abs(delta)} kcal 🟡`}</span>`;
 
       let nHtml = `
         <div style="margin-bottom:12px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <span style="font-size:0.82rem; color:#cbd5e1;">攝取進度</span>
+            <span style="font-size:0.82rem; color:#cbd5e1;">${isEn ? 'Intake Progress' : '攝取進度'}</span>
             <span style="font-size:0.75rem;">${deltaTag}</span>
           </div>
           <div class="record-workout-stats-pill-row">
-            <span class="record-sub-stat-pill">🥩 蛋白質: <strong>${rec.nutrition.protein || 0}g</strong></span>
-            <span class="record-sub-stat-pill">🍚 碳水: <strong>${rec.nutrition.carbs || 0}g</strong></span>
-            <span class="record-sub-stat-pill">🥑 脂肪: <strong>${rec.nutrition.fat || 0}g</strong></span>
-            <span class="record-sub-stat-pill">🍽️ 餐數: <strong>${nutLogs.length > 0 ? nutLogs.length : 3} 餐</strong></span>
+            <span class="record-sub-stat-pill">🥩 ${isEn ? 'Protein' : '蛋白質'}: <strong>${rec.nutrition.protein || 0}g</strong></span>
+            <span class="record-sub-stat-pill">🍚 ${isEn ? 'Carbs' : '碳水'}: <strong>${rec.nutrition.carbs || 0}g</strong></span>
+            <span class="record-sub-stat-pill">🥑 ${isEn ? 'Fat' : '脂肪'}: <strong>${rec.nutrition.fat || 0}g</strong></span>
+            <span class="record-sub-stat-pill">🍽️ ${isEn ? 'Meals' : '餐數'}: <strong>${nutLogs.length > 0 ? nutLogs.length : 3} ${isEn ? 'meals' : '餐'}</strong></span>
           </div>
         </div>
       `;
@@ -20282,7 +20310,7 @@ const HoldOnCalendarEngine = {
                   <span style="font-weight:800; color:#34d399; font-size:0.85rem; font-family:var(--font-display);">${m.calories} kcal</span>
                 </div>
                 <div style="font-size:0.72rem; color:#94a3b8; margin-top:2px;">
-                  ${m.mealTypeName || typeIcon + ' 餐點'} • 蛋白質 ${m.protein || 0}g • 碳水 ${m.carbs || 0}g • 脂肪 ${m.fat || 0}g
+                  ${isEn ? `${typeIcon} ${m.mealType || 'Meal'} • P ${m.protein || 0}g • C ${m.carbs || 0}g • F ${m.fat || 0}g` : `${m.mealTypeName || typeIcon + ' 餐點'} • 蛋白質 ${m.protein || 0}g • 碳水 ${m.carbs || 0}g • 脂肪 ${m.fat || 0}g`}
                 </div>
               </div>
             </div>
@@ -20292,7 +20320,7 @@ const HoldOnCalendarEngine = {
       } else {
         nHtml += `
           <div style="font-size:0.8rem; color:#cbd5e1; line-height:1.5;">
-            今日共攝取 ${calCount} kcal • 蛋白質 ${rec.nutrition.protein || 77}g • 碳水 ${rec.nutrition.carbs || 70}g • 脂肪 ${rec.nutrition.fat || 22}g 🟢
+            ${isEn ? `Total ${calCount} kcal • Protein ${rec.nutrition.protein || 77}g • Carbs ${rec.nutrition.carbs || 70}g • Fat ${rec.nutrition.fat || 22}g 🟢` : `今日共攝取 ${calCount} kcal • 蛋白質 ${rec.nutrition.protein || 77}g • 碳水 ${rec.nutrition.carbs || 70}g • 脂肪 ${rec.nutrition.fat || 22}g 🟢`}
           </div>
         `;
       }
@@ -20303,8 +20331,8 @@ const HoldOnCalendarEngine = {
         nBody.innerHTML = `
           <div class="record-empty-box">
             <span style="font-size:2rem; margin-bottom:8px;">🥗</span>
-            <div style="font-weight:800; color:#cbd5e1; font-size:0.9rem;">尚無飲食紀錄</div>
-            ${isToday ? `<button class="btn-primary" onclick="switchTab('nutrition')" style="max-width:160px; margin-top:12px; padding:8px 16px; font-size:0.8rem; background:linear-gradient(135deg, #10b981, #059669);">+ 記錄飲食</button>` : ''}
+            <div style="font-weight:800; color:#cbd5e1; font-size:0.9rem;">${isEn ? 'No meals logged' : '尚無飲食紀錄'}</div>
+            ${isToday ? `<button class="btn-primary" onclick="switchTab('nutrition')" style="max-width:160px; margin-top:12px; padding:8px 16px; font-size:0.8rem; background:linear-gradient(135deg, #10b981, #059669);">${isEn ? '+ Log Meal' : '+ 記錄飲食'}</button>` : ''}
           </div>
         `;
       }
@@ -20317,41 +20345,43 @@ const HoldOnCalendarEngine = {
     const rBody = document.getElementById('snapshot-recovery-body');
     if (rec.recovery) {
       const score = rec.recovery.readinessScore || 88;
-      if (rReadiness) rReadiness.innerText = `準備度 ${score} 分`;
+      if (rReadiness) rReadiness.innerText = isEn ? `Readiness ${score}` : `準備度 ${score} 分`;
 
       const sleepHrs = rec.recovery.sleepHours || 7.5;
       const isGoodSleep = (sleepHrs >= 7.0);
-      const dotType = isGoodSleep ? '🟣 實心紫點 (睡眠充足 ≥ 7h)' : '🟣 空心紫點 (睡眠不足 < 7h)';
+      const dotType = isEn
+        ? (isGoodSleep ? '🟣 Good Sleep (≥7h)' : '🟣 Low Sleep (<7h)')
+        : (isGoodSleep ? '🟣 實心紫點 (睡眠充足 ≥ 7h)' : '🟣 空心紫點 (睡眠不足 < 7h)');
       const stars = '⭐'.repeat(rec.recovery.quality || 4);
 
       let rHtml = `
         <div style="margin-bottom:10px;">
           <div style="font-size:0.98rem; font-weight:800; color:#c084fc; margin-bottom:6px;">
-            睡眠 ${sleepHrs} 小時 • ${dotType}
+            ${isEn ? `Sleep ${sleepHrs} hrs • ${dotType}` : `睡眠 ${sleepHrs} 小時 • ${dotType}`}
           </div>
           <div class="record-workout-stats-pill-row">
-            <span class="record-sub-stat-pill">🛌 睡眠品質: <strong>${stars}</strong></span>
-            <span class="record-sub-stat-pill">⚡ 身體準備度: <strong>${score} / 100</strong></span>
-            <span class="record-sub-stat-pill">📈 訓練負荷: <strong>適中</strong></span>
-            <span class="record-sub-stat-pill" style="color:#34d399;">🛡️ 狀態: <strong>安全保護中</strong></span>
+            <span class="record-sub-stat-pill">🛌 ${isEn ? 'Quality' : '睡眠品質'}: <strong>${stars}</strong></span>
+            <span class="record-sub-stat-pill">⚡ ${isEn ? 'Readiness' : '身體準備度'}: <strong>${score} / 100</strong></span>
+            <span class="record-sub-stat-pill">📈 ${isEn ? 'Load' : '訓練負荷'}: <strong>${isEn ? 'Moderate' : '適中'}</strong></span>
+            <span class="record-sub-stat-pill" style="color:#34d399;">🛡️ ${isEn ? 'Status' : '狀態'}: <strong>${isEn ? 'Protected' : '安全保護中'}</strong></span>
           </div>
           <div style="font-size:0.75rem; color:#94a3b8; line-height:1.5; background:rgba(15,23,42,0.5); padding:8px 10px; border-radius:10px; border:1px solid rgba(255,255,255,0.05); margin-top:8px;">
-            ${isGoodSleep 
-              ? '恢復狀態良好，適合維持正常訓練強度。' 
-              : '睡眠偏少，建議適度調降主要動作重量 10%~15%。'}
+            ${isEn
+              ? (isGoodSleep ? 'Well recovered and ready for standard training intensity.' : 'Lower sleep detected — consider dropping heavy compound loads by 10–15%.')
+              : (isGoodSleep ? '恢復狀態良好，適合維持正常訓練強度。' : '睡眠偏少，建議適度調降主要動作重量 10%~15%。')}
           </div>
         </div>
       `;
       if (rBody) rBody.innerHTML = rHtml;
     } else {
-      if (rReadiness) rReadiness.innerText = '未打卡';
+      if (rReadiness) rReadiness.innerText = isEn ? 'Unlogged' : '未打卡';
       if (rBody) {
         rBody.innerHTML = `
           <div class="record-empty-box">
             <span style="font-size:2.2rem; margin-bottom:8px;">⏱️</span>
-            <div style="font-weight:800; color:#cbd5e1; font-size:0.92rem;">當日尚未進行睡眠與身體打卡</div>
-            <div style="font-size:0.76rem; color:#94a3b8; margin-top:3px; line-height:1.5;">只需 10 秒記錄睡眠時數與晨起精力</div>
-            ${isToday ? `<button class="btn-primary" onclick="switchTab('recovery')" style="max-width:180px; margin-top:14px; padding:8px 16px; font-size:0.8rem; background:linear-gradient(135deg, #a855f7, #7e22ce);">+ 10 秒快速打卡 ›</button>` : ''}
+            <div style="font-weight:800; color:#cbd5e1; font-size:0.92rem;">${isEn ? 'No recovery check-in logged' : '當日尚未進行睡眠與身體打卡'}</div>
+            <div style="font-size:0.76rem; color:#94a3b8; margin-top:3px; line-height:1.5;">${isEn ? 'Log last night sleep & readiness in 10 seconds' : '只需 10 秒記錄睡眠時數與晨起精力'}</div>
+            ${isToday ? `<button class="btn-primary" onclick="switchTab('recovery')" style="max-width:180px; margin-top:14px; padding:8px 16px; font-size:0.8rem; background:linear-gradient(135deg, #a855f7, #7e22ce);">${isEn ? '+ 10s Check-in ›' : '+ 10 秒快速打卡 ›'}</button>` : ''}
           </div>
         `;
       }
@@ -20451,15 +20481,16 @@ const HoldOnRecoveryEngine = {
 
   onSleepSliderChange(val) {
     this.currentSleepHours = parseFloat(val);
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const hrsEl = document.getElementById('slider-sleep-hours');
     const dotTag = document.getElementById('sleep-dot-tag');
     if (hrsEl) hrsEl.innerText = this.currentSleepHours.toFixed(1);
     if (dotTag) {
       if (this.currentSleepHours >= 7.0) {
-        dotTag.innerHTML = `(🟣 實心紫點 ≥7h)`;
+        dotTag.innerHTML = isEn ? `(🟣 ≥7h)` : `(🟣 實心紫點 ≥7h)`;
         dotTag.style.color = '#a855f7';
       } else {
-        dotTag.innerHTML = `(🟣 空心紫點 &lt;7h)`;
+        dotTag.innerHTML = isEn ? `(🟣 &lt;7h)` : `(🟣 空心紫點 &lt;7h)`;
         dotTag.style.color = '#e879f9';
       }
     }
@@ -20613,6 +20644,7 @@ const HoldOnRecoveryEngine = {
     });
 
     // 2. Update Inspector Card
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const sel = dataMap[this.selectedMuscleKey] || dataMap['chest'];
     const nameEl = document.getElementById('inspector-muscle-name');
     const badgeEl = document.getElementById('inspector-muscle-badge');
@@ -20620,9 +20652,45 @@ const HoldOnRecoveryEngine = {
     const metaEl = document.getElementById('inspector-time-meta');
     const adviceEl = document.getElementById('inspector-advice-text');
 
-    if (nameEl) nameEl.innerText = sel.name.split(' (')[0];
+    const enMuscleAdvice = {
+      chest: {
+        green: 'Pecs & CNS are fully recovered — great day for heavy bench or incline pressing.',
+        yellow: 'Chest is mid-recovery — stick to moderate RPE 7–8 or isolation flyes.',
+        red: 'Pecs are heavily fatigued — rest or train lower body to avoid strain.'
+      },
+      back: {
+        green: 'Lats & traps are supercompensated — ready for heavy deadlifts, pull-ups & rows.',
+        yellow: 'Mild lat tightness — favor controlled eccentric pulldowns & face pulls.',
+        red: 'Spinal erectors & back took heavy load yesterday — prioritize rest today.'
+      },
+      legs: {
+        green: 'Quads & glutes are replenished — cleared for heavy squats or hip thrusts.',
+        yellow: 'Light lower-body soreness — use leg press or lighter split squats.',
+        red: 'Lower-body fibers still repairing — stick to mobility or light walking.'
+      },
+      shoulders: {
+        green: 'Scapular stability is prime — safe for standing overhead presses.',
+        yellow: 'Front delts slightly fatigued — focus on lateral raises & rear-delt face pulls.',
+        red: 'Shoulder capsule needs recovery — skip heavy overhead pressing today.'
+      },
+      arms: {
+        green: 'Biceps & triceps are fresh — add supersets for arm pump and growth.',
+        yellow: 'Mild arm fatigue — keep arm work as light finishers after compounds.',
+        red: 'Arm flexors fatigued — rest 24h to prevent tendonitis.'
+      },
+      core: {
+        green: 'Deep core bracing is solid — ready to support heavy compound lifts.',
+        yellow: 'Core stability is fair — stick to controlled leg raises or planks.',
+        red: 'Abs are sore — avoid high-impact core work and brace carefully on compounds.'
+      }
+    };
+
+    const selEnMatch = String(sel.name || '').match(/\(([^)]+)\)/);
+    if (nameEl) nameEl.innerText = isEn ? (selEnMatch ? selEnMatch[1] : sel.name.split(' (')[0]) : sel.name.split(' (')[0];
     if (badgeEl) {
-      const statusText = sel.statusLevel === 'green' ? '完全恢復' : (sel.statusLevel === 'yellow' ? '良好恢復' : '修復中');
+      const statusText = isEn
+        ? (sel.statusLevel === 'green' ? 'Recovered' : (sel.statusLevel === 'yellow' ? 'Recovering' : 'Fatigued'))
+        : (sel.statusLevel === 'green' ? '完全恢復' : (sel.statusLevel === 'yellow' ? '良好恢復' : '修復中'));
       badgeEl.innerHTML = `<span class="status-dot-inline ${sel.statusLevel}"></span>${sel.percentage}% ${statusText}`;
       badgeEl.className = `inspector-badge status-${sel.statusLevel}`;
     }
@@ -20637,10 +20705,11 @@ const HoldOnRecoveryEngine = {
       }
     }
     if (metaEl) {
-      metaEl.innerText = `距上次訓練：約 ${sel.hours} 小時前`;
+      metaEl.innerText = isEn ? `Last trained: ~${sel.hours}h ago` : `距上次訓練：約 ${sel.hours} 小時前`;
     }
     if (adviceEl) {
-      adviceEl.innerText = `訓練建議：${sel.advice}`;
+      const adv = isEn ? ((enMuscleAdvice[sel.key] && enMuscleAdvice[sel.key][sel.statusLevel]) || sel.advice) : sel.advice;
+      adviceEl.innerText = isEn ? `Coach Note: ${adv}` : `訓練建議：${sel.advice}`;
     }
 
     // 3. Update Grid List
@@ -20653,20 +20722,27 @@ const HoldOnRecoveryEngine = {
         const grad = d.statusLevel === 'green' 
           ? 'linear-gradient(90deg, #10b981, #34d399)'
           : (d.statusLevel === 'yellow' ? 'linear-gradient(90deg, #f59e0b, #fbbf24)' : 'linear-gradient(90deg, #ef4444, #f87171)');
-        const stateLbl = d.statusLevel === 'green' ? '充滿能量' : (d.statusLevel === 'yellow' ? '修復中' : '疲勞');
+        const stateLbl = isEn
+          ? (d.statusLevel === 'green' ? 'Fresh' : (d.statusLevel === 'yellow' ? 'Recovering' : 'Fatigued'))
+          : (d.statusLevel === 'green' ? '充滿能量' : (d.statusLevel === 'yellow' ? '修復中' : '疲勞'));
+        const dEnMatch = String(d.name || '').match(/\(([^)]+)\)/);
+        const dName = isEn ? (dEnMatch ? dEnMatch[1] : d.name.split(' (')[0]) : d.name.split(' (')[0];
+        const cueLbl = isEn
+          ? (d.statusLevel === 'green' ? 'Ready for PR' : (d.statusLevel === 'yellow' ? 'Moderate Load' : 'Rest Advised'))
+          : (d.statusLevel === 'green' ? '適合衝刺 PR' : (d.statusLevel === 'yellow' ? '建議中等負荷' : '建議充分休息'));
 
         listHtml += `
           <div class="muscle-item-card ${isSel ? 'active' : ''}" onclick="HoldOnRecoveryEngine.selectMuscle('${k}')">
             <div class="muscle-item-top">
-              <span class="muscle-item-name">${d.name.split(' (')[0]}</span>
+              <span class="muscle-item-name">${dName}</span>
               <span class="muscle-item-status-pill status-${d.statusLevel}"><span class="status-dot-inline ${d.statusLevel}"></span>${d.percentage}% ${stateLbl}</span>
             </div>
             <div class="muscle-item-bar-track">
               <div class="muscle-item-bar-fill" style="width:${d.percentage}%; background:${grad};"></div>
             </div>
             <div class="muscle-item-footer">
-              <span>上次訓練：${d.hours}h 前</span>
-              <span style="color:${d.color}; font-weight:700;">${d.statusLevel === 'green' ? '適合衝刺 PR' : (d.statusLevel === 'yellow' ? '建議中等負荷' : '建議充分休息')}</span>
+              <span>${isEn ? `Last: ${d.hours}h ago` : `上次訓練：${d.hours}h 前`}</span>
+              <span style="color:${d.color}; font-weight:700;">${cueLbl}</span>
             </div>
           </div>
         `;
@@ -20740,30 +20816,31 @@ const HoldOnRecoveryEngine = {
     if (sleepMetricEl) sleepMetricEl.innerText = `${sleepHrs.toFixed(1)}h`;
 
     if (badgeEl && noteEl) {
+      const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
       if (score >= 82) {
         if (scoreEl) scoreEl.style.color = '#10b981';
-        badgeEl.innerText = '狀態極佳 · 可衝擊 PR';
+        badgeEl.innerText = isEn ? 'Peak State · Ready for PRs' : '狀態極佳 · 可衝擊 PR';
         badgeEl.style.color = '#34d399';
         badgeEl.style.borderColor = 'rgba(16, 185, 129, 0.35)';
         badgeEl.style.background = 'rgba(16, 185, 129, 0.14)';
-        noteEl.innerText = '恢復充沛，適合重訓';
-        if (riskEl) { riskEl.innerText = '極低'; riskEl.style.color = '#34d399'; }
+        noteEl.innerText = isEn ? 'Well recovered for heavy lifting' : '恢復充沛，適合重訓';
+        if (riskEl) { riskEl.innerText = isEn ? 'Low' : '極低'; riskEl.style.color = '#34d399'; }
       } else if (score >= 65) {
         if (scoreEl) scoreEl.style.color = '#f59e0b';
-        badgeEl.innerText = '輕度疲勞 · 標準訓練';
+        badgeEl.innerText = isEn ? 'Mild Fatigue · Standard Session' : '輕度疲勞 · 標準訓練';
         badgeEl.style.color = '#fbbf24';
         badgeEl.style.borderColor = 'rgba(251, 191, 36, 0.35)';
         badgeEl.style.background = 'rgba(251, 191, 36, 0.14)';
-        noteEl.innerText = '維持原課表，注意組休';
-        if (riskEl) { riskEl.innerText = '適中'; riskEl.style.color = '#fbbf24'; }
+        noteEl.innerText = isEn ? 'Stick to routine, watch rest times' : '維持原課表，注意組休';
+        if (riskEl) { riskEl.innerText = isEn ? 'Moderate' : '適中'; riskEl.style.color = '#fbbf24'; }
       } else {
         if (scoreEl) scoreEl.style.color = '#ef4444';
-        badgeEl.innerText = '疲勞偏高 · 建議減量';
+        badgeEl.innerText = isEn ? 'High Fatigue · Deload Advised' : '疲勞偏高 · 建議減量';
         badgeEl.style.color = '#f87171';
         badgeEl.style.borderColor = 'rgba(239, 68, 68, 0.35)';
         badgeEl.style.background = 'rgba(239, 68, 68, 0.14)';
-        noteEl.innerText = '建議降重 20% 或主動休息';
-        if (riskEl) { riskEl.innerText = '偏高'; riskEl.style.color = '#f87171'; }
+        noteEl.innerText = isEn ? 'Drop load 20% or take active rest' : '建議降重 20% 或主動休息';
+        if (riskEl) { riskEl.innerText = isEn ? 'Elevated' : '偏高'; riskEl.style.color = '#f87171'; }
       }
     }
 
@@ -20811,6 +20888,7 @@ const HoldOnNutritionEngine = {
   },
 
   updateDateUI() {
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const el = document.getElementById('nutrition-date-text');
     const todayShortcut = document.getElementById('nutrition-today-shortcut-btn');
     const timelineTitle = document.getElementById('meals-timeline-title');
@@ -20819,15 +20897,17 @@ const HoldOnNutritionEngine = {
     const parts = this.currentDateStr.split('-');
 
     if (el) {
-      el.innerText = `${isToday ? '今天 • ' : ''}${parts[0]}年${parts[1]}月${parts[2]}日`;
+      el.innerText = isEn
+        ? `${isToday ? 'Today · ' : ''}${parts[0]}-${parts[1]}-${parts[2]}`
+        : `${isToday ? '今天 • ' : ''}${parts[0]}年${parts[1]}月${parts[2]}日`;
     }
     if (todayShortcut) {
       todayShortcut.style.display = isToday ? 'none' : 'inline-flex';
     }
     if (timelineTitle) {
       timelineTitle.innerText = isToday
-        ? '今日餐點'
-        : `${parts[0]}/${parts[1]}/${parts[2]} 餐點`;
+        ? (isEn ? "Today's Meals" : '今日餐點')
+        : (isEn ? `${parts[0]}/${parts[1]}/${parts[2]} Meals` : `${parts[0]}/${parts[1]}/${parts[2]} 餐點`);
     }
   },
 
@@ -21005,14 +21085,15 @@ const HoldOnNutritionEngine = {
 
     const tdee = Math.round(bmr * 1.35);
 
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     let targetCal = tdee;
-    let goalNote = 'TDEE 維持熱量 (均衡體態)';
+    let goalNote = isEn ? 'TDEE Maintenance (Balanced)' : 'TDEE 維持熱量 (均衡體態)';
     if (user.goal === 'fatloss') {
       targetCal = Math.max(1200, tdee - 450);
-      goalNote = `TDEE -450 kcal (減脂熱量赤字)`;
+      goalNote = isEn ? 'TDEE -450 kcal (Fat Loss)' : 'TDEE -450 kcal (減脂熱量赤字)';
     } else if (user.goal === 'muscle') {
       targetCal = tdee + 300;
-      goalNote = `TDEE +300 kcal (增肌熱量盈餘)`;
+      goalNote = isEn ? 'TDEE +300 kcal (Muscle Gain)' : 'TDEE +300 kcal (增肌熱量盈餘)';
     }
 
     const targetProtein = Math.round(w * (user.goal === 'fatloss' ? 2.2 : 2.0));
@@ -21336,14 +21417,15 @@ const HoldOnNutritionEngine = {
     if (calTargetEl) calTargetEl.innerText = targets.targetCal.toLocaleString();
     if (calTdeeNote) calTdeeNote.innerText = targets.goalNote;
 
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
     const remainingCal = targets.targetCal - totalCal;
     if (calRemainBadge) {
       if (remainingCal >= 0) {
-        calRemainBadge.innerText = `還可攝取 ${remainingCal.toLocaleString()} kcal`;
+        calRemainBadge.innerText = isEn ? `${remainingCal.toLocaleString()} kcal left` : `還可攝取 ${remainingCal.toLocaleString()} kcal`;
         calRemainBadge.style.color = '#34d399';
         calRemainBadge.style.background = 'rgba(16, 185, 129, 0.15)';
       } else {
-        calRemainBadge.innerText = `已超出 ${Math.abs(remainingCal).toLocaleString()} kcal`;
+        calRemainBadge.innerText = isEn ? `${Math.abs(remainingCal).toLocaleString()} kcal over` : `已超出 ${Math.abs(remainingCal).toLocaleString()} kcal`;
         calRemainBadge.style.color = '#f87171';
         calRemainBadge.style.background = 'rgba(239, 68, 68, 0.15)';
       }
@@ -21376,24 +21458,24 @@ const HoldOnNutritionEngine = {
     if (fBar) fBar.style.width = `${Math.min(100, Math.round((totalF / targets.targetFat) * 100))}%`;
 
     const countBadge = document.getElementById('meals-count-badge');
-    if (countBadge) countBadge.innerText = `${logs.length} 餐`;
+    if (countBadge) countBadge.innerText = isEn ? `${logs.length} ${logs.length === 1 ? 'meal' : 'meals'}` : `${logs.length} 餐`;
 
     // Natural Human Coach Nutrition Insight (Zero AI Cliche)
     const insightText = document.getElementById('nutrition-insight-text');
     if (insightText) {
       if (logs.length === 0) {
         insightText.innerText = isToday
-          ? '拍下第一餐，即時計算熱量與蛋白質。'
-          : `${formatSlashDate(this.currentDateStr)} 尚無紀錄，可拍照或手動補登。`;
+          ? (isEn ? 'Snap your first meal to estimate calories and protein.' : '拍下第一餐，即時計算熱量與蛋白質。')
+          : (isEn ? `No meals logged for ${formatSlashDate(this.currentDateStr)}. Tap Photo or + Quick Log.` : `${formatSlashDate(this.currentDateStr)} 尚無紀錄，可拍照或手動補登。`);
       } else {
         const pPct = Math.round((totalP / targets.targetProtein) * 100);
         const gapP = targets.targetProtein - totalP;
         if (pPct >= 100) {
-          insightText.innerText = `蛋白質已達標（${totalP}g），注意補水與恢復。`;
+          insightText.innerText = isEn ? `Protein target hit (${totalP}g)! Stay hydrated and recover well.` : `蛋白質已達標（${totalP}g），注意補水與恢復。`;
         } else if (pPct >= 75) {
-          insightText.innerText = `蛋白質接近達標，還差 ${gapP}g。`;
+          insightText.innerText = isEn ? `Almost there — ${gapP}g protein remaining today.` : `蛋白質接近達標，還差 ${gapP}g。`;
         } else {
-          insightText.innerText = `目前蛋白質 ${totalP}g（${pPct}%），下一餐優先補優質蛋白。`;
+          insightText.innerText = isEn ? `Current protein: ${totalP}g (${pPct}%). Prioritize lean protein next meal.` : `目前蛋白質 ${totalP}g（${pPct}%），下一餐優先補優質蛋白。`;
         }
       }
     }
@@ -21404,19 +21486,16 @@ const HoldOnNutritionEngine = {
           <div style="color: #64748b; margin-bottom: 8px; display: inline-flex;">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg>
           </div>
-          <div style="font-size: 0.86rem; font-weight: 700; color: #cbd5e1; margin-bottom: 4px;">今日尚無餐點</div>
-          <div style="font-size: 0.74rem; color: #64748b;">點擊上方拍照辨識或右上角手動新增</div>
+          <div style="font-size: 0.86rem; font-weight: 700; color: #cbd5e1; margin-bottom: 4px;">${isEn ? 'No Meals Logged Today' : '今日尚無餐點'}</div>
+          <div style="font-size: 0.74rem; color: #64748b;">${isEn ? 'Tap Take Photo above or + Quick Log to add a meal' : '點擊上方拍照辨識或右上角手動新增'}</div>
         </div>
       `;
       return;
     }
 
-    const mealTypeNames = {
-      breakfast: '🍳 早餐',
-      lunch: '🥗 午餐',
-      dinner: '🥩 晚餐',
-      snack: '🍎 點心'
-    };
+    const mealTypeNames = isEn
+      ? { breakfast: '🍳 Breakfast', lunch: '🥗 Lunch', dinner: '🥩 Dinner', snack: '🍎 Snack' }
+      : { breakfast: '🍳 早餐', lunch: '🥗 午餐', dinner: '🥩 晚餐', snack: '🍎 點心' };
 
     container.innerHTML = logs.map(m => {
       const typeLabel = mealTypeNames[m.mealType] || '🥗 餐點';
@@ -22632,7 +22711,7 @@ const HoldOnVoiceEngine = {
     if (prefs && typeof prefs === 'object') {
       this.outputLang = this.normalizeLang(prefs.outputLang || 'zh');
       this.neuralGender = prefs.neuralGender === 'male' ? 'male' : 'female';
-      this.sttLang = prefs.sttLang ? this.normalizeSttLang(prefs.sttLang) : (this.outputLang === 'en' ? 'en-US' : 'auto');
+      this.sttLang = 'auto';
       this.sttMode = prefs.sttMode || localStorage.getItem('holdon_stt_mode') || 'auto';
       this.voiceMuted = Boolean(prefs.voiceMuted);
       this.voiceVolume = prefs.voiceVolume !== undefined ? Math.max(0, Math.min(1, parseFloat(prefs.voiceVolume))) : 1.0;
@@ -22641,8 +22720,7 @@ const HoldOnVoiceEngine = {
     } else {
       this.outputLang = this.normalizeLang(localStorage.getItem('holdon_output_lang') || 'zh');
       this.neuralGender = (localStorage.getItem('holdon_voice_gender') === 'male') ? 'male' : 'female';
-      const savedStt = localStorage.getItem('holdon_stt_lang');
-      this.sttLang = savedStt ? this.normalizeSttLang(savedStt) : (this.outputLang === 'en' ? 'en-US' : 'auto');
+      this.sttLang = 'auto';
       this.sttMode = localStorage.getItem('holdon_stt_mode') || 'auto';
       this.voiceMuted = localStorage.getItem('holdon_voice_muted') === 'true';
       this.voiceVolume = parseFloat(localStorage.getItem('holdon_voice_volume') || '1.0');
@@ -22731,11 +22809,7 @@ const HoldOnVoiceEngine = {
 
   setOutputLanguage(lang, opts = {}) {
     this.outputLang = this.normalizeLang(lang);
-    if (this.outputLang === 'en') {
-      this.sttLang = 'en-US';
-    } else if (this.sttLang === 'en-US') {
-      this.sttLang = 'auto';
-    }
+    this.sttLang = 'auto';
     if (this.recognition) {
       this.recognition.lang = this.resolveWebSpeechLocale();
     }
@@ -29094,16 +29168,17 @@ function loadSettingsProfileData() {
   const accTagEl = document.getElementById('settings-account-username');
   const cpBtnEl = document.getElementById('btn-change-password');
 
+  const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
   if (!user || !currentActiveUser) {
     const nameEl = document.getElementById('settings-user-name');
     const avatarEl = document.getElementById('settings-user-avatar');
     const metaEl = document.getElementById('settings-user-meta');
     const statsEl = document.getElementById('settings-user-stats');
     if (avatarEl) avatarEl.innerText = '--';
-    if (nameEl) nameEl.innerText = '尚未登入';
-    if (accTagEl) accTagEl.innerText = '請先登入帳號';
+    if (nameEl) nameEl.innerText = isEn ? 'Not Signed In' : '尚未登入';
+    if (accTagEl) accTagEl.innerText = isEn ? 'Please sign in' : '請先登入帳號';
     if (metaEl) metaEl.innerText = '';
-    if (statsEl) statsEl.innerText = '登入後即可同步你的個人訓練課表與紀錄';
+    if (statsEl) statsEl.innerText = isEn ? 'Sign in to sync your workouts & logs' : '登入後即可同步你的個人訓練課表與紀錄';
   } else {
     const avatarEl = document.getElementById('settings-user-avatar');
     const nameEl = document.getElementById('settings-user-name');
@@ -29116,33 +29191,29 @@ function loadSettingsProfileData() {
     if (avatarEl) {
       avatarEl.innerText = (user.name || realUname || 'U').slice(0, 2).toUpperCase();
     }
-    if (nameEl) nameEl.innerText = user.name || realUname || '學員';
+    if (nameEl) nameEl.innerText = user.name || realUname || (isEn ? 'Member' : '學員');
     if (accTagEl) {
-      accTagEl.innerText = realUname ? `@${realUname}` : '尚未設定帳密';
+      accTagEl.innerText = realUname ? `@${realUname}` : (isEn ? 'No password set' : '尚未設定帳密');
       accTagEl.style.color = realUname ? '#93c5fd' : '#fbbf24';
       accTagEl.style.borderColor = realUname ? 'rgba(59,130,246,0.28)' : 'rgba(245,158,11,0.35)';
       accTagEl.style.background = realUname ? 'rgba(59,130,246,0.14)' : 'rgba(245,158,11,0.12)';
     }
     if (cpBtnEl) {
-      cpBtnEl.innerText = hasPw ? '修改帳號密碼' : '設定帳號密碼';
+      cpBtnEl.innerText = hasPw ? (isEn ? 'Change Password' : '修改帳號密碼') : (isEn ? 'Set Password' : '設定帳號密碼');
     }
     if (metaEl) {
-      const gStr = user.gender === 'female' ? '女生' : '男生';
-      metaEl.innerText = `${gStr} · ${user.age || 25}歲`;
+      const gStr = user.gender === 'female' ? (isEn ? 'Female' : '女生') : (isEn ? 'Male' : '男生');
+      metaEl.innerText = isEn ? `${gStr} · Age ${user.age || 25}` : `${gStr} · ${user.age || 25}歲`;
     }
     if (statsEl) {
-      const goalMap = {
-        fatloss: '減脂雕塑',
-        cut: '減脂雕塑',
-        fitness: '健康維持',
-        strength: '力量突破',
-        muscle: '增肌目標'
-      };
-      const goalStr = goalMap[user.goal] || '增肌目標';
+      const goalMap = isEn
+        ? { fatloss: 'Fat Loss', cut: 'Fat Loss', fitness: 'Maintenance', strength: 'Strength', muscle: 'Muscle Gain' }
+        : { fatloss: '減脂雕塑', cut: '減脂雕塑', fitness: '健康維持', strength: '力量突破', muscle: '增肌目標' };
+      const goalStr = goalMap[user.goal] || (isEn ? 'Muscle Gain' : '增肌目標');
       statsEl.innerText = `${user.weight || 70} kg · ${user.height || 175} cm · ${user.bodyFat || 15}% · ${goalStr}`;
     }
     if (roleBadge) {
-      const roleLabel = isCoach ? '教練' : (user.role === 'coach' ? '教練' : '已登入');
+      const roleLabel = isCoach || user.role === 'coach' ? (isEn ? 'Coach' : '教練') : (isEn ? 'Signed In' : '已登入');
       roleBadge.innerText = roleLabel;
       roleBadge.style.background = isCoach ? '#f59e0b' : '#10b981';
     }
@@ -29479,9 +29550,13 @@ const HoldOnStoreEngine = {
       </li>
     `).join('');
 
+    const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
+    const viewedName = isEn && typeof HoldOnI18n !== 'undefined' ? (HoldOnI18n.EXACT_MAP[viewed.name] || viewed.name) : viewed.name;
     const ctaText = isCurrent
-      ? '目前使用中方案'
-      : (viewed.id === 'free' ? '切回免費方案' : `升級 ${viewed.name}（${priceText}）`);
+      ? (isEn ? 'Current Plan' : '目前使用中方案')
+      : (viewed.id === 'free'
+          ? (isEn ? 'Switch to Free' : '切回免費方案')
+          : (isEn ? `Upgrade to ${viewedName} (${priceText})` : `升級 ${viewed.name}（${priceText}）`));
 
     const colClassFor = (colId) => (viewed.id === colId) ? `col-hl-${colId}` : '';
     const compareRowsHtml = this.COMPARE_ROWS.map(row => `
@@ -29708,6 +29783,7 @@ const HoldOnI18n = {
     '拍照辨識': 'Take Photo',
     '相簿上傳': 'Upload Photo',
     '拍下第一餐，即時估算熱量與蛋白質。': 'Snap your first meal to estimate calories and protein.',
+    '拍下第一餐，即時計算熱量與蛋白質。': 'Snap your first meal to estimate calories and protein.',
     '今日餐點': "Today's Meals",
     '餐點分析': 'Meal Analysis',
     '手動補登餐點': 'Manual Meal Log',
@@ -29845,20 +29921,42 @@ const HoldOnI18n = {
     '+150 次 AI 餐點拍照與外食微調建議': '+150 AI meal photo scans & dining-out swaps',
     '當月 +150 次 AI 餐點拍照與外食微調建議': '+150 AI meal photo scans & dining-out swaps/mo',
 
+    // Recovery legend & inspector static labels
+    '完全恢復 (80-100%)': 'Recovered (80–100%)',
+    '良好恢復 (50-79%)': 'Recovering (50–79%)',
+    '疲勞修復中 (<50%)': 'Fatigued (<50%)',
+    '超補償完成 ✓': 'Supercompensated ✓',
+    '各部位修復進度': 'Muscle Group Recovery',
+    '重新同步紀錄': 'Sync Logs',
+    '訓練目標': 'Training Goal',
+    '飲食習慣': 'Diet Preference',
+    '過敏忌口': 'Dietary Restrictions',
+    '傷病評估': 'Injury Notes',
+    '傷病史': 'Injury History',
+    '作息恢復': 'Sleep & Recovery',
+    '作息習慣': 'Schedule & Habits',
+    '訓練偏好': 'Training Style',
+    '動作偏好': 'Exercise Preference',
+    '個人記憶': 'Personal Note',
+    '刪除記憶': 'Delete memory',
+
     // Settings
     '返回': 'Back',
     '返回上一個頁面': 'Go back',
     '完成': 'Done',
     '設定分類': 'Categories',
     '帳號資料': 'Account',
-    '外觀主題': 'Appearance',
-    '字體大小': 'Text Size',
-    '語言語音': 'Language & Voice',
-    '聲音播報': 'Audio & Voice',
+    '外觀主題': 'Theme',
+    '字體大小': 'Font Size',
+    '語言語音': 'Language',
+    '聲音播報': 'Audio',
     '帳號檔案': 'Profile',
     '學員': 'Member',
+    '已登入': 'Signed In',
+    '教練': 'Coach',
     '更新身材數據': 'Edit Body Stats',
     '修改帳號密碼': 'Change Password',
+    '設定帳號密碼': 'Set Password',
     '切換／註冊帳號': 'Switch / Sign Up',
     '登出帳號': 'Log Out',
     '檢視完整個人檔案與指標': 'View Full Profile & Metrics',
@@ -29875,10 +29973,10 @@ const HoldOnI18n = {
     '特大': 'Extra Large',
     'Reply 訓練與飲食追蹤': 'Reply Workout & Nutrition Tracker',
     '教練語言': 'App & Coach Language',
-    '繁體中文（支援粵語輸入）': '繁體中文 (Yue / Zh)',
-    '支援聽懂廣東話與國語提問，教練一律以標準繁體中文書面語回覆': 'Switch interface, voice & AI coach between Traditional Chinese and English',
-    '語音輸入語言': 'Voice Input Language',
-    '自動（粵／國／英）': 'Auto (Yue / Zh / En)',
+    '繁體中文（支援粵語輸入）': '繁體中文',
+    '支援聽懂廣東話與國語提問，教練一律以標準繁體中文書面語回覆': 'Switch UI, voice & AI coach between Traditional Chinese and English',
+    '語音輸入語言': 'Voice Input',
+    '自動辨識（廣東話／國語／英文）': 'Auto (Cantonese / Mandarin / EN)',
     '廣東話': 'Cantonese',
     '國語': 'Mandarin',
     '語音辨識引擎': 'Speech Engine',
@@ -29926,17 +30024,40 @@ const HoldOnI18n = {
     [/^第\s*(\d+)\s*組$/, 'Set $1'],
     [/^(\d+)\s*組$/, '$1 sets'],
     [/^(\d+)\s*餐$/, '$1 meals'],
+    [/^(\d+)\s*筆$/, '$1 items'],
+    [/^原價\s*(.+)$/, 'Was $1'],
     [/^預估容量\s*([\d,]+)\s*kg$/, 'Est. Vol $1 kg'],
     [/^上次：(.+)$/, 'Last: $1'],
-    [/^還可攝取\s*(\d+)\s*kcal$/, '$1 kcal left'],
-    [/^已超出\s*(\d+)\s*kcal$/, '$1 kcal over'],
-    [/^準備度\s*(\d+)$/, 'Readiness $1'],
+    [/^還可攝取\s*([\d,]+)\s*kcal$/, '$1 kcal left'],
+    [/^已超出\s*([\d,]+)\s*kcal$/, '$1 kcal over'],
+    [/^準備度\s*(\d+)\s*分?$/, 'Readiness $1'],
     [/^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日$/, '$1-$2-$3'],
     [/^(\d{4})\s*年\s*(\d{1,2})\s*月$/, '$1 / $2'],
-    [/^今天\s*·\s*(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日$/, 'Today · $1-$2-$3'],
+    [/^今天\s*[·•]\s*(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日$/, 'Today · $1-$2-$3'],
     [/^升級\s*(.+?)（(.+?)）$/, 'Upgrade to $1 ($2)'],
     [/^每週\s*(\d+)\s*天/, '$1 Days/Wk']
   ],
+
+  translateMemoryText(raw) {
+    let s = String(raw || '').trim();
+    if (!s || !this.isEn()) return s;
+    s = s
+      .replace(/^個人目標設定：(.+?)（體重\s*([^）]+)）$/, 'Goal: $1 (Weight $2)')
+      .replace(/^偏好教練語言：(.+?)（教練\s*([^）]+)）$/, 'Preferred Coach: $2 ($1)')
+      .replace(/^每週固定訓練\s*(\d+)\s*天[，,]?\s*訓練資歷：(.+)$/, 'Trains $1 days/week · Level: $2')
+      .replace(/增肌高蛋白期/g, 'Muscle Gain & High Protein')
+      .replace(/減脂塑形期|減脂雕塑/g, 'Fat Loss & Cut')
+      .replace(/均衡體態維持|健康體態/g, 'Balanced Maintenance')
+      .replace(/規律訓練（1–3年）/g, 'Intermediate (1–3 yrs)')
+      .replace(/新手入門/g, 'Beginner')
+      .replace(/初學者/g, 'Novice')
+      .replace(/進階訓練者/g, 'Advanced')
+      .replace(/繁體中文/g, 'Traditional Chinese')
+      .replace(/廣東話/g, 'Cantonese')
+      .replace(/普通話/g, 'Mandarin')
+      .replace(/英文/g, 'English');
+    return s;
+  },
 
   WEEKDAY_MAP: { '日': 'Sun', '一': 'Mon', '二': 'Tue', '三': 'Wed', '四': 'Thu', '五': 'Fri', '六': 'Sat' },
 
@@ -29959,7 +30080,7 @@ const HoldOnI18n = {
     return this.isEn() ? en : zh;
   },
 
-  tr(rawText) {
+  tr(rawText, opts = {}) {
     const s = String(rawText || '');
     if (!s || !this.isEn()) return s;
     const trimmed = s.trim();
@@ -30045,7 +30166,7 @@ const HoldOnI18n = {
       .replace(/(\d+)\s*歲/g, '$1 yrs')
       .replace(/組/g, ' sets');
     out = out.replace(/[\u4e00-\u9fff]+/g, ' ').replace(/\s*[·|]\s*$/g, '').replace(/\s+/g, ' ').trim();
-    return out || 'Personalized Training';
+    return out || (opts && opts.isRoutineName ? 'Training Routine' : trimmed);
   },
 
   translateValue(orig, node = null) {
@@ -30062,8 +30183,8 @@ const HoldOnI18n = {
         return orig.replace(trimmed, trimmed.replace(re, rep));
       }
     }
-    if (/^(?:Day\s+[A-Z0-9]+|[第每增減自由男女性\[])/.test(trimmed) || /(?:套組|訓練|課表|深蹲架|腿推機)$/.test(trimmed)) {
-      const trOut = this.tr(trimmed);
+    if (/^(?:Day\s+[A-Z0-9]+|第\s*\d+\s*天|每週\s*\d+\s*天|\[(?:男|女))/.test(trimmed) || /^[\u4e00-\u9fff\s/·\-]+\([A-Za-z0-9\s/+\-&.,]+\)$/.test(trimmed)) {
+      const trOut = this.tr(trimmed, { isRoutineName: true });
       if (trOut && trOut !== trimmed) {
         return orig.replace(trimmed, trOut);
       }
@@ -30176,6 +30297,8 @@ const HoldOnI18n = {
     safeCall(() => { if (typeof updateHeaderUserDisplay === 'function') updateHeaderUserDisplay(); });
     safeCall(() => { if (typeof renderRoutinesPage === 'function') renderRoutinesPage(); });
     safeCall(() => { if (typeof renderHistory === 'function') renderHistory(); });
+    safeCall(() => { if (typeof loadSettingsProfileData === 'function') loadSettingsProfileData(); });
+    safeCall(() => { if (typeof HoldOnMemoryEngine !== 'undefined') HoldOnMemoryEngine.renderOwnMemoriesInSettings(); });
     safeCall(() => { if (typeof HoldOnNutritionEngine !== 'undefined') HoldOnNutritionEngine.renderNutritionPage(); });
     safeCall(() => { if (typeof HoldOnRecoveryEngine !== 'undefined') HoldOnRecoveryEngine.renderRecoveryPage(); });
     safeCall(() => { if (typeof HoldOnStoreEngine !== 'undefined') HoldOnStoreEngine.renderStorePage(); });
