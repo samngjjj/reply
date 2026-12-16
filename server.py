@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import collections
 import csv
 import datetime
 import hashlib
@@ -11,6 +12,7 @@ import os
 import re
 import secrets
 import sqlite3
+import struct
 import subprocess
 import sys
 import threading
@@ -461,6 +463,18 @@ def init_db():
         cur.execute("CREATE INDEX IF NOT EXISTS idx_tele_created ON telemetry_logs(created_at DESC)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_tele_user ON telemetry_logs(user_id)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_uid_date ON telemetry_logs(user_id, record_date)")
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS cloud_quota_daily (
+                usage_date TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                req_count INTEGER DEFAULT 0,
+                minutes_used REAL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (usage_date, provider, kind)
+            )
+        """)
 
         cur.execute("""
             CREATE TABLE IF NOT EXISTS user_meals (
@@ -1810,6 +1824,98 @@ def get_gemini_api_key() -> str:
     return os.environ.get('GEMINI_API_KEY', '').strip()
 
 
+ALLOWED_GEMINI_LIVE_MODELS = {'gemini-4-live'}
+
+
+def create_gemini_live_ephemeral_token(model: str = 'gemini-4-live', user_id: str = '') -> dict:
+    """Provision a short-lived single-session Gemini Live API ephemeral token without exposing GEMINI_API_KEY."""
+    api_key = get_gemini_api_key()
+    if not api_key:
+        return {'success': False, 'status': 503, 'fallbackToLocalVoice': True, 'error': 'GEMINI_API_KEY not configured'}
+
+    target_model = str(model or os.environ.get('GEMINI_LIVE_MODEL') or 'gemini-4-live').strip()
+    if target_model not in ALLOWED_GEMINI_LIVE_MODELS:
+        return {'success': False, 'status': 400, 'fallbackToLocalVoice': True, 'error': f'Unsupported Gemini Live model: {target_model}'}
+
+    if _is_provider_cooling_down('gemini'):
+        return {
+            'success': False,
+            'status': 429,
+            'code': 'LIVE_QUOTA_COOLDOWN',
+            'fallbackToLocalVoice': True,
+            'error': 'Gemini 處於冷卻保護中，已切換本機語音模式',
+        }
+
+    ok, reason = CLOUD_QUOTA_GUARD.try_acquire('gemini', 'live_session', minutes=12.0, user_id=user_id)
+    if not ok:
+        return {
+            'success': False,
+            'status': 429,
+            'code': 'LIVE_QUOTA_RESERVE_REACHED',
+            'fallbackToLocalVoice': True,
+            'error': reason,
+        }
+
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    payload = {
+        'uses': 1,
+        'expireTime': (now_utc + datetime.timedelta(minutes=15)).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'newSessionExpireTime': (now_utc + datetime.timedelta(seconds=60)).strftime('%Y-%m-%dT%H:%M:%SZ'),
+    }
+    req = urllib.request.Request(
+        'https://generativelanguage.googleapis.com/v1beta/auth_tokens',
+        data=json.dumps(payload).encode('utf-8'),
+        headers={'Content-Type': 'application/json', 'x-goog-api-key': api_key},
+        method='POST',
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            resp_data = json.loads(resp.read().decode('utf-8'))
+        token_name = str(resp_data.get('name') or '').strip()
+        if not token_name:
+            CLOUD_QUOTA_GUARD.release_on_failure('gemini', 'live_session', minutes=12.0)
+            return {'success': False, 'status': 503, 'fallbackToLocalVoice': True, 'error': 'Empty ephemeral token response'}
+        return {
+            'success': True,
+            'token': token_name,
+            'model': target_model,
+            'wsUrl': (
+                'wss://generativelanguage.googleapis.com/ws/'
+                'google.ai.generativelanguage.v1beta.GenerativeService.'
+                f"BidiGenerateContentConstrained?access_token={urllib.parse.quote(token_name, safe='')}"
+            ),
+            'expiresInSec': 900,
+        }
+    except urllib.error.HTTPError as he:
+        err_body = ''
+        try:
+            err_body = he.read().decode('utf-8', errors='replace')[:300]
+        except Exception:
+            pass
+        print(f"[Gemini Live Token HTTPError {he.code}] {err_body or he.reason}")
+        CLOUD_QUOTA_GUARD.release_on_failure('gemini', 'live_session', minutes=12.0)
+        is_q = _is_quota_error(he, err_body)
+        if is_q:
+            _mark_provider_cooldown('gemini', 300, f"auth_tokens HTTP {he.code}")
+        return {
+            'success': False,
+            'status': 429 if is_q else 503,
+            'code': 'LIVE_UPSTREAM_QUOTA' if is_q else 'LIVE_TOKEN_ERROR',
+            'fallbackToLocalVoice': True,
+            'error': 'Gemini Live 暫時無法取得連線憑證，已自動切換本機語音模式',
+        }
+    except Exception as e:
+        print(f"[Gemini Live Token Error] {e}")
+        CLOUD_QUOTA_GUARD.release_on_failure('gemini', 'live_session', minutes=12.0)
+        return {
+            'success': False,
+            'status': 503,
+            'code': 'LIVE_TOKEN_ERROR',
+            'fallbackToLocalVoice': True,
+            'error': 'Gemini Live 連線初始化失敗，已自動切換本機語音模式',
+        }
+
+
 def get_qwen_omni_model() -> str:
     return (os.environ.get('QWEN_OMNI_MODEL', '') or DEFAULT_QWEN_OMNI_MODEL).strip()
 
@@ -1831,9 +1937,35 @@ def build_qwen_omni_payload(messages: list, lang: str, gender: str) -> dict:
     }
 
 
-def call_qwen_omni_api(messages: list, lang: str, gender: str):
+def _wrap_pcm16_as_wav(pcm_bytes: bytes, sample_rate: int = 24000, channels: int = 1, bits_per_sample: int = 16) -> bytes:
+    """Wrap raw PCM bytes in a standard 44-byte RIFF/WAVE header if not already WAV-formatted."""
+    if not pcm_bytes or pcm_bytes.startswith(b'RIFF'):
+        return pcm_bytes
+    byte_rate = sample_rate * channels * (bits_per_sample // 8)
+    block_align = channels * (bits_per_sample // 8)
+    data_size = len(pcm_bytes)
+    header = struct.pack(
+        '<4sI4s4sIHHIIHH4sI',
+        b'RIFF',
+        36 + data_size,
+        b'WAVE',
+        b'fmt ',
+        16,
+        1,
+        channels,
+        sample_rate,
+        byte_rate,
+        block_align,
+        bits_per_sample,
+        b'data',
+        data_size,
+    )
+    return header + pcm_bytes
+
+
+def call_qwen_omni_api(messages: list, lang: str, gender: str, api_key: str = ''):
     """Invoke Qwen3.8-Omni / Qwen3.5-Omni compatible API using server .env credentials and voice ID mapping."""
-    key = get_dashscope_api_key()
+    key = (api_key or get_dashscope_api_key()).strip()
     if not key:
         raise RuntimeError("Cloud voice key not set in backend environment")
     lang_key, gender_key, qwen_voice, _ = resolve_qwen_voice(lang, gender)
@@ -1876,6 +2008,8 @@ def call_qwen_omni_api(messages: list, lang: str, gender: str):
                 text_parts.append(str(audio_obj['transcript']))
 
     audio_bytes = b''.join(base64.b64decode(p) for p in audio_b64_parts) if audio_b64_parts else b''
+    if audio_bytes:
+        audio_bytes = _wrap_pcm16_as_wav(audio_bytes, sample_rate=24000, channels=1, bits_per_sample=16)
     return {
         'reply': ''.join(text_parts).strip(),
         'audioBytes': audio_bytes,
@@ -1903,6 +2037,239 @@ async def synthesize_speech(text: str, voice: str, rate: str, pitch: str, output
     await comm.save(output_path)
 
 
+def _env_int(name: str, default_val: int) -> int:
+    try:
+        v = int(float(str(os.environ.get(name, '') or default_val).strip()))
+        return max(0, v)
+    except Exception:
+        return default_val
+
+
+def _env_float(name: str, default_val: float) -> float:
+    try:
+        v = float(str(os.environ.get(name, '') or default_val).strip())
+        return max(0.0, v)
+    except Exception:
+        return default_val
+
+
+class CloudQuotaGuard:
+    """
+    Thread-safe 50% Tier-1 Quota Reserve Guardrail with SQLite daily persistence
+    and 60-second sliding-window RPM tracking.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._rpm_windows = collections.defaultdict(collections.deque)
+        self._live_last_mint = {}
+
+    def _caps_for(self, provider: str, kind: str) -> tuple:
+        if provider == 'gemini':
+            if kind == 'chat':
+                return (
+                    _env_int('GEMINI_CHAT_RPM_CAP', 30),
+                    _env_int('GEMINI_CHAT_RPD_CAP', 500),
+                    0.0,
+                )
+            if kind == 'vision':
+                return (
+                    _env_int('GEMINI_VISION_RPM_CAP', 10),
+                    _env_int('GEMINI_VISION_RPD_CAP', 50),
+                    0.0,
+                )
+            if kind == 'live_session':
+                return (
+                    _env_int('GEMINI_LIVE_RPM_CAP', 5),
+                    _env_int('GEMINI_LIVE_SESSIONS_RPD_CAP', 15),
+                    _env_float('GEMINI_LIVE_MINUTES_RPD_CAP', 90.0),
+                )
+        return (
+            _env_int('CLOUD_CHAT_RPM_CAP', 30),
+            _env_int('CLOUD_CHAT_RPD_CAP', 500),
+            0.0,
+        )
+
+    def _read_daily_row(self, conn, usage_date: str, provider: str, kind: str) -> tuple:
+        row = conn.execute(
+            "SELECT req_count, minutes_used FROM cloud_quota_daily WHERE usage_date = ? AND provider = ? AND kind = ?",
+            (usage_date, provider, kind),
+        ).fetchone()
+        if not row:
+            return 0, 0.0
+        return int(row[0] or 0), float(row[1] or 0.0)
+
+    def try_acquire(self, provider: str, kind: str, minutes: float = 0.0, user_id: str = '') -> tuple:
+        rpm_cap, rpd_cap, min_cap = self._caps_for(provider, kind)
+        now = time.time()
+        usage_date = today_iso()
+        ts = now_iso()
+        req_min = max(0.0, float(minutes or 0.0))
+
+        with self._lock:
+            dq = self._rpm_windows[(provider, kind)]
+            cutoff = now - 60.0
+            while dq and dq[0] < cutoff:
+                dq.popleft()
+            if rpm_cap > 0 and len(dq) >= rpm_cap:
+                return False, f"{provider} {kind} 已達每分鐘 50% 安全上限 ({len(dq)}/{rpm_cap} RPM)"
+
+            if kind == 'live_session' and user_id:
+                min_interval = _env_int('GEMINI_LIVE_MIN_INTERVAL_SEC', 8)
+                last_ts = self._live_last_mint.get(user_id, 0.0)
+                if min_interval > 0 and (now - last_ts) < min_interval:
+                    return False, f"語音連線啟動過於頻繁，請稍候 {int(math.ceil(min_interval - (now - last_ts)))} 秒後再試"
+
+            conn = get_db()
+            try:
+                cur_req, cur_min = self._read_daily_row(conn, usage_date, provider, kind)
+                if rpd_cap > 0 and cur_req >= rpd_cap:
+                    return False, f"{provider} {kind} 已達每日 50% 安全保留上限 ({cur_req}/{rpd_cap})"
+                if min_cap > 0 and (cur_min + req_min) > min_cap:
+                    return False, f"{provider} Live 通話分鐘已達每日 50% 安全保留上限 ({cur_min:.1f}/{min_cap:.1f} min)"
+
+                conn.execute(
+                    """
+                    INSERT INTO cloud_quota_daily (usage_date, provider, kind, req_count, minutes_used, updated_at)
+                    VALUES (?, ?, ?, 1, ?, ?)
+                    ON CONFLICT(usage_date, provider, kind) DO UPDATE SET
+                        req_count = req_count + 1,
+                        minutes_used = minutes_used + excluded.minutes_used,
+                        updated_at = excluded.updated_at
+                    """,
+                    (usage_date, provider, kind, req_min, ts),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            dq.append(now)
+            if kind == 'live_session' and user_id:
+                self._live_last_mint[user_id] = now
+            return True, ''
+
+    def release_on_failure(self, provider: str, kind: str, minutes: float = 0.0):
+        usage_date = today_iso()
+        ts = now_iso()
+        req_min = max(0.0, float(minutes or 0.0))
+        with self._lock:
+            dq = self._rpm_windows[(provider, kind)]
+            if dq:
+                dq.pop()
+            conn = get_db()
+            try:
+                conn.execute(
+                    """
+                    UPDATE cloud_quota_daily
+                    SET req_count = MAX(0, req_count - 1),
+                        minutes_used = MAX(0.0, minutes_used - ?),
+                        updated_at = ?
+                    WHERE usage_date = ? AND provider = ? AND kind = ?
+                    """,
+                    (req_min, ts, usage_date, provider, kind),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def reconcile_live_minutes(self, reserved_minutes: float = 12.0, actual_minutes: float = 0.0):
+        refund = max(0.0, min(float(reserved_minutes), float(reserved_minutes) - max(0.0, float(actual_minutes))))
+        if refund <= 0.0:
+            return
+        usage_date = today_iso()
+        ts = now_iso()
+        with self._lock:
+            conn = get_db()
+            try:
+                conn.execute(
+                    """
+                    UPDATE cloud_quota_daily
+                    SET minutes_used = MAX(0.0, minutes_used - ?),
+                        updated_at = ?
+                    WHERE usage_date = ? AND provider = 'gemini' AND kind = 'live_session'
+                    """,
+                    (round(refund, 3), ts, usage_date),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def get_snapshot(self) -> dict:
+        now = time.time()
+        usage_date = today_iso()
+        with self._lock:
+            conn = get_db()
+            try:
+                rows = conn.execute(
+                    "SELECT provider, kind, req_count, minutes_used FROM cloud_quota_daily WHERE usage_date = ?",
+                    (usage_date,),
+                ).fetchall()
+            finally:
+                conn.close()
+            db_map = {(r[0], r[1]): (int(r[2] or 0), float(r[3] or 0.0)) for r in rows}
+
+            def _clean_rpm(prov: str, knd: str) -> int:
+                dq = self._rpm_windows[(prov, knd)]
+                cutoff = now - 60.0
+                while dq and dq[0] < cutoff:
+                    dq.popleft()
+                return len(dq)
+
+            chat_rpm = _clean_rpm('gemini', 'chat')
+            chat_rpm_cap, chat_rpd_cap, _ = self._caps_for('gemini', 'chat')
+            chat_rpd, _ = db_map.get(('gemini', 'chat'), (0, 0.0))
+
+            _, vis_rpd_cap, _ = self._caps_for('gemini', 'vision')
+            vis_rpd, _ = db_map.get(('gemini', 'vision'), (0, 0.0))
+
+            live_rpm = _clean_rpm('gemini', 'live_session')
+            live_rpm_cap, live_sess_cap, live_min_cap = self._caps_for('gemini', 'live_session')
+            live_sess, live_min = db_map.get(('gemini', 'live_session'), (0, 0.0))
+
+            def _pct(used, cap):
+                if cap <= 0:
+                    return 100.0
+                return round(max(0.0, (cap - used) / cap * 100.0), 1)
+
+            return {
+                'reservePolicy': '50%_tier1_reserve',
+                'date': usage_date,
+                'providers': {
+                    'gemini': {
+                        'chat': {
+                            'rpmUsed': chat_rpm,
+                            'rpmCap': chat_rpm_cap,
+                            'rpdUsed': chat_rpd,
+                            'rpdCap': chat_rpd_cap,
+                            'remainingPct': _pct(chat_rpd, chat_rpd_cap),
+                            'throttled': (chat_rpm_cap > 0 and chat_rpm >= chat_rpm_cap) or (chat_rpd_cap > 0 and chat_rpd >= chat_rpd_cap),
+                        },
+                        'vision': {
+                            'rpdUsed': vis_rpd,
+                            'rpdCap': vis_rpd_cap,
+                            'remainingPct': _pct(vis_rpd, vis_rpd_cap),
+                            'throttled': vis_rpd_cap > 0 and vis_rpd >= vis_rpd_cap,
+                        },
+                        'live': {
+                            'rpmUsed': live_rpm,
+                            'rpmCap': live_rpm_cap,
+                            'sessionsUsed': live_sess,
+                            'sessionsCap': live_sess_cap,
+                            'minutesUsed': round(live_min, 2),
+                            'minutesCap': live_min_cap,
+                            'remainingPct': round(min(_pct(live_sess, live_sess_cap), _pct(live_min, live_min_cap)), 1),
+                            'throttled': (
+                                (live_rpm_cap > 0 and live_rpm >= live_rpm_cap)
+                                or (live_sess_cap > 0 and live_sess >= live_sess_cap)
+                                or (live_min_cap > 0 and live_min >= live_min_cap)
+                            ),
+                        },
+                    }
+                },
+            }
+
+
+CLOUD_QUOTA_GUARD = CloudQuotaGuard()
 _CLOUD_QUOTA_COOLDOWN = {}
 _CLOUD_COOLDOWN_LOCK = threading.Lock()
 
@@ -1928,7 +2295,7 @@ def get_configured_cloud_llm_providers() -> list:
             'label': 'Google Gemini',
             'kind': 'gemini',
             'apiKey': gem_key,
-            'model': (os.environ.get('GEMINI_CHAT_MODEL', '') or 'gemini-2.0-flash').strip(),
+            'model': (os.environ.get('GEMINI_CHAT_MODEL', '') or 'gemini-3.5-flash-lite').strip(),
         })
     ds_key = get_dashscope_api_key()
     if ds_key:
@@ -2152,11 +2519,21 @@ def chat_with_cloud_or_local(
                     'message': f"{prov['label']} 目前處於額度冷卻中，已自動切換至地端模型繼續服務。",
                 })
                 continue
+            ok_q, reason_q = CLOUD_QUOTA_GUARD.try_acquire(pname, 'chat')
+            if not ok_q:
+                warnings.append({
+                    'code': 'CLOUD_QUOTA_RESERVE_FALLBACK',
+                    'source': f"cloud:{pname}",
+                    'message': f"{prov['label']} 已達 50% 安全保留額度上限（{reason_q}），自動切換至地端模型繼續服務。",
+                })
+                continue
             try:
                 txt = call_cloud_llm_chat(prov, messages, max_tokens=max_tokens, temperature=temperature, json_mode=json_mode, timeout=timeout)
                 if txt:
                     return {'content': txt, 'provider': f"cloud:{pname}", 'model': prov['model'], 'warnings': warnings}
+                CLOUD_QUOTA_GUARD.release_on_failure(pname, 'chat')
             except urllib.error.HTTPError as he:
+                CLOUD_QUOTA_GUARD.release_on_failure(pname, 'chat')
                 body_txt = ''
                 try:
                     body_txt = he.read().decode('utf-8', errors='ignore')[:240]
@@ -2173,6 +2550,7 @@ def chat_with_cloud_or_local(
                     ),
                 })
             except Exception as exc:
+                CLOUD_QUOTA_GUARD.release_on_failure(pname, 'chat')
                 is_q = _is_quota_error(exc)
                 _mark_provider_cooldown(pname, 300 if is_q else 60, str(exc))
                 warnings.append({
@@ -2329,7 +2707,8 @@ def analyze_meal_with_ollama(base64_img: str, goal: str = 'muscle', output_lang:
 
 
 def analyze_meal_with_gemini(base64_img: str, mime_type: str, api_key: str, goal: str = 'muscle', output_lang: str = 'zh'):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={urllib.parse.quote(api_key)}"
+    vision_model = (os.environ.get('GEMINI_VISION_MODEL', '') or 'gemini-3.8-flash').strip()
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(vision_model)}:generateContent?key={urllib.parse.quote(api_key)}"
     lang_key = normalize_output_lang(output_lang)
     lang_desc = (
         "American English" if lang_key == 'en'
@@ -2358,10 +2737,14 @@ def analyze_meal_with_gemini(base64_img: str, mime_type: str, api_key: str, goal
     )
     with urllib.request.urlopen(req, timeout=45) as resp:
         data = json.loads(resp.read().decode('utf-8'))
-    text = data['candidates'][0].content['parts'][0]['text'] if False else data['candidates'][0]['content']['parts'][0]['text']
+    cands = data.get('candidates') or []
+    parts = ((cands[0].get('content') or {}).get('parts') or []) if cands else []
+    text = ''.join(str(p.get('text') or '') for p in parts).strip()
+    if not text:
+        raise ValueError("Gemini 視覺模型未回傳餐點解析結果")
     parsed = extract_json_object(text)
     return {
-        'model': 'gemini-2.0-flash',
+        'model': vision_model,
         'result': {
             'foodName': str(parsed.get('foodName', '')).strip(),
             'calories': max(0, int(round(float(parsed.get('calories', 0))))),
@@ -3080,7 +3463,10 @@ VALID_SEMANTIC_INTENTS = {
     'CREATE_WORKOUT',
     'MODIFY_ACTIVE_WORKOUT',
     'LOG_MEAL',
+    'NAVIGATE_PAGE',
+    'LOG_RECOVERY',
     'SKIP_OR_REST',
+    'EMERGENCY_STOP_WORKOUT',
     'GENERAL_CHAT',
 }
 
@@ -3089,7 +3475,7 @@ def resolve_workout_day_state(intent: str, runtime_context: dict) -> str:
     ctx = runtime_context if isinstance(runtime_context, dict) else {}
     workout = ctx.get('workout') if isinstance(ctx.get('workout'), dict) else {}
     in_workout = bool(workout.get('inWorkout'))
-    if intent == 'SKIP_OR_REST':
+    if intent in ('SKIP_OR_REST', 'EMERGENCY_STOP_WORKOUT'):
         return 'REST_OR_SKIPPED'
     if in_workout and intent != 'FINISH_WORKOUT':
         return 'ACTIVE'
@@ -3155,9 +3541,18 @@ def intent_to_agent_routing(semantic: dict) -> dict:
     elif intent in ('CREATE_WORKOUT', 'MODIFY_ACTIVE_WORKOUT'):
         route = 'SUPERVISOR_AGENT'
         involved = ['recovery', 'training']
+    elif intent == 'NAVIGATE_PAGE':
+        route = 'SUPERVISOR_AGENT'
+        involved = []
+    elif intent == 'LOG_RECOVERY':
+        route = 'RECOVERY_AGENT'
+        involved = ['recovery']
     elif intent == 'SKIP_OR_REST':
         route = 'RECOVERY_AGENT'
         involved = ['recovery']
+    elif intent == 'EMERGENCY_STOP_WORKOUT':
+        route = 'RECOVERY_AGENT'
+        involved = ['recovery', 'training']
     else:
         route = 'SUPERVISOR_AGENT'
         involved = []
@@ -3168,7 +3563,7 @@ def intent_to_agent_routing(semantic: dict) -> dict:
         'requires_prescription': req_rx,
         'route': route,
         'involvedAgents': involved,
-        'flags': ['REST_DAY_SKIP'] if intent == 'SKIP_OR_REST' else [],
+        'flags': ['EMERGENCY_SAFETY_STOP'] if intent == 'EMERGENCY_STOP_WORKOUT' else (['REST_DAY_SKIP'] if intent == 'SKIP_OR_REST' else []),
     }
     tf = (semantic or {}).get('targetFocus')
     if tf:
@@ -3182,6 +3577,8 @@ def intent_to_agent_routing(semantic: dict) -> dict:
     rs = (semantic or {}).get('routerSource')
     if rs:
         out['routerSource'] = str(rs)
+    if (semantic or {}).get('clarifyNeeded'):
+        out['clarifyNeeded'] = True
     return out
 
 
@@ -3190,14 +3587,49 @@ _DECLINE_PENDING_RE = re.compile(
     re.I,
 )
 _CONFIRM_PENDING_RE = re.compile(
-    r'^(?:(?:yes|yeah|yep|yup|ok|okay|sure|go|start|係|好|好呀|好啊|可以|得|得呀|開始|開波|即刻|馬上|現在|依家|來吧|嚟啦|沒問題|無問題|當然|確認|套用|記落去|記低|存檔|睇下|睇吓|去睇|帶我去|加入|方案\s*[ABab12]|第一|第二|gogo|let\'?s\s*go)[\s,，!！?？。.]*){1,5}$'
-    r'|開始訓練|依家開始|現在開始|即刻開始|馬上開始|開波|確認套用|確認存檔|記方案|記落去|記低|照咁樣|就這樣|就咁|加入清單|帶我去|去睇|go\s+ahead|let\'?s\s*go',
+    r'^(?:(?:yes|yeah|yep|yup|ok|okay|sure|go|start|係|好|好呀|好啊|可以|得|得呀|開始|開波|即刻|馬上|現在|立即|依家|來吧|嚟啦|沒問題|無問題|當然|確認|套用|記落去|記低|存檔|睇下|睇吓|去睇|帶我去|加入|方案\s*[ABab12]|第一|第二|gogo|let\'?s\s*go)[\s,，!！?？。.]*){1,5}$'
+    r'|開始訓練|依家開始|現在開始|立即開始|即刻開始|馬上開始|開始吧|開波|確認套用|確認存檔|記方案|記落去|記低|照咁樣|就這樣|就咁|加入清單|帶我去|去睇|go\s+ahead|let\'?s\s*go',
     re.I,
 )
 
 
+_ACUTE_INJURY_NEG_RE = re.compile(
+    r'如果|要是|假設|假如|怎麼預防|點預防|如何避免|以前|曾經|上個月|去年|上次|之前|已經好了|康復了|復原了|唔痛了|不痛了|沒有受傷|沒受傷|冇受傷|沒痛|不痛',
+    re.I,
+)
+_ACUTE_INJURY_TERM_RE = re.compile(
+    r'受傷|扭到|扭傷|拉傷|拉親|拉到|閃到|閃腰|抽筋|脫臼|骨折|流血|出血|腫起來|腫咗|腫了|發麻|麻痺|麻木|頭暈|暈眩|眼前發黑|快暈|噁心|想吐|胸痛|胸悶|喘不過氣|劇痛|痛到受不了|喀一聲|啪一聲|injured|injury|sprain|strain|pulled\s+a\s+muscle|twisted|dizzy|faint|chest\s*pain|bleeding|numb',
+    re.I,
+)
+_ACUTE_SEVERE_PAIN_RE = re.compile(r'(?:[7-9]|10)\s*(?:分|/10)', re.I)
+_PAIN_WORD_RE = re.compile(r'痛|刺痛|不適|唔舒服|hurt|pain', re.I)
+
+
+def _is_acute_injury_emergency(msg: str) -> bool:
+    t = str(msg or '').strip()
+    if not t:
+        return False
+    t = re.sub(
+        r'((?:我|好像|似乎|感覺|覺得|剛剛|剛才|不小心|有點|有啲|腳|踝|腰|背|肩|手|腕|肘|膝|頸|脖子)\s*(?:好像|有點|有啲)?\s*)(?:流|留|溜)到(了|咗|左)?',
+        r'\1扭到\2',
+        t,
+    )
+    t = re.sub(r'(?:流|留|溜)傷', '扭傷', t)
+    t = re.sub(r'拉\s*倒(了|咗|左)?', r'拉到\1', t)
+    t = re.sub(r'閃\s*倒(了|咗|左)?', r'閃到\1', t)
+    if _ACUTE_INJURY_NEG_RE.search(t):
+        return False
+    if _ACUTE_INJURY_TERM_RE.search(t):
+        return True
+    if _ACUTE_SEVERE_PAIN_RE.search(t) and _PAIN_WORD_RE.search(t):
+        return True
+    return False
+
+
 def _fallback_semantic_intent(msg: str, pending_action: dict = None, workout: dict = None) -> dict:
     t = str(msg or '').strip()
+    if _is_acute_injury_emergency(t):
+        return intent_to_agent_routing({'intent': 'EMERGENCY_STOP_WORKOUT', 'confidence': 0.98})
     ptype = pending_action.get('type') if isinstance(pending_action, dict) else None
     if ptype:
         if _DECLINE_PENDING_RE.search(t):
@@ -3211,9 +3643,15 @@ def _fallback_semantic_intent(msg: str, pending_action: dict = None, workout: di
         return intent_to_agent_routing({'intent': 'FINISH_WORKOUT', 'confidence': 0.94})
 
     if (
-        re.search(r'(?:上磅|體重|重咗|瘦咗|改做|改為|改成|調到|weight)\D{0,8}\d{2,3}(?:\.\d)?\s*(?:kg|公斤)', t, re.I)
-        or re.search(r'(?:轉(?:做|成|為)?|改成|換成|switch\s*to)\s*(?:減脂|增肌|維持|塑形|fat\s*loss|cut|bulk)', t, re.I)
-        or (re.search(r'(?:轉|改|換|調|想|要)', t) and re.search(r'(?:減脂|增肌|維持).*(?:期|目標|個月|週|一個月)', t))
+        not in_workout
+        and not re.search(r'(?:這組|呢組|下組|槓鈴|啞鈴|深蹲|臥推|硬舉|划船|肩推)', t)
+        and (
+            re.search(r'(?:上磅|體重|重咗|瘦咗|改做|改為|改成|調到|目前|現在|變成?|量(?:了|出來)?|weigh(?:ing)?|i(?:\'m|\s+am))\D{0,10}\d{2,3}(?:\.\d)?\s*(?:kg|公斤)', t, re.I)
+            or re.search(r'(?:重|胖|肥|增重|增加|變重|瘦|輕|變輕|減輕|掉了?|少了?)(?:了|咗|左|大概|約)?\s*(?:半|一|二|兩|三|四|五|六|七|八|九|十|\d+(?:\.\d)?)\s*(?:點\d|半)?\s*(?:公斤|kg|斤|磅|lbs?)', t, re.I)
+            or re.search(r'(?:gained|lost|dropped)\s+\d+(?:\.\d)?\s*(?:kg|kilos?|lbs?|pounds?)', t, re.I)
+            or re.search(r'(?:轉(?:做|成|為)?|改成|換成|switch\s*to)\s*(?:減脂|增肌|維持|塑形|fat\s*loss|cut|bulk)', t, re.I)
+            or (re.search(r'(?:轉|改|換|調|想|要)', t) and re.search(r'(?:減脂|增肌|維持).*(?:期|目標|個月|週|一個月)', t))
+        )
     ):
         return intent_to_agent_routing({'intent': 'UPDATE_PROFILE_GOAL', 'confidence': 0.93})
 
@@ -3240,12 +3678,67 @@ def _fallback_semantic_intent(msg: str, pending_action: dict = None, workout: di
 
     if (
         re.search(r'(?:護腕|助力帶|拉力帶|護膝|腰帶|護具|裝備|wrist\s*wrap|lifting\s*strap|knee\s*sleeve|belt|商店|會員方案)', t, re.I)
-        or (re.search(r'(?:握力.*(?:唔夠|不夠|甩手)|手腕.*(?:幼|細|折腕))', t) and re.search(r'(?:推介|推薦|建議|點算|怎麼辦|買)', t))
-    ):
+        and not re.search(r'(?:切換|跳轉|轉去|去|打開|開啟|睇下|看下|go\s+to|open|switch\s+to).*(?:商店|store)', t, re.I)
+    ) or (re.search(r'(?:握力.*(?:唔夠|不夠|甩手)|手腕.*(?:幼|細|折腕))', t) and re.search(r'(?:推介|推薦|建議|點算|怎麼辦|買)', t)):
         return intent_to_agent_routing({'intent': 'STORE_GEAR_RECOMMEND', 'confidence': 0.92})
+
+    if re.search(r'(?:掛斷|結束通話|關閉通話|停止通話|斷開通話|end\s*call|hang\s*up)', t, re.I):
+        return intent_to_agent_routing({'intent': 'NAVIGATE_PAGE', 'confidence': 0.96, 'actionParams': {'targetPage': None, 'uiAction': 'END_CALL'}})
+
+    if re.search(r'(?:切換|轉成?|換成?|改為?|改成?|切成?|switch\s+to|use)\s*(?:成|為|到)?\s*(?:英文|英語|english)', t, re.I):
+        return intent_to_agent_routing({'intent': 'NAVIGATE_PAGE', 'confidence': 0.95, 'actionParams': {'targetPage': None, 'uiAction': 'SET_LANG_EN'}})
+
+    if re.search(r'(?:切換|轉成?|換成?|改為?|改成?|切成?|switch\s+to|use)\s*(?:成|為|到)?\s*(?:中文|繁體中文|國語|普通話|chinese)', t, re.I):
+        return intent_to_agent_routing({'intent': 'NAVIGATE_PAGE', 'confidence': 0.95, 'actionParams': {'targetPage': None, 'uiAction': 'SET_LANG_ZH'}})
+
+    if re.search(r'(?:打開|開啟|顯示|展開)\s*(?:聊天|對話|教練視窗|對話框)', t, re.I):
+        return intent_to_agent_routing({'intent': 'NAVIGATE_PAGE', 'confidence': 0.94, 'actionParams': {'targetPage': None, 'uiAction': 'OPEN_CHAT'}})
+
+    if re.search(r'(?:關閉|收起|縮小|關掉|退出)\s*(?:聊天|對話|教練視窗|對話框|視窗|窗口|彈窗|課表視窗|這個畫面)|close\s*(?:chat|modal|popup|window)', t, re.I):
+        return intent_to_agent_routing({'intent': 'NAVIGATE_PAGE', 'confidence': 0.94, 'actionParams': {'targetPage': None, 'uiAction': 'CLOSE_CHAT'}})
+
+    if (
+        re.search(r'(?:切換|跳轉|轉去|帶我去|回|去|打開|開啟|睇下|看下|go\s+to|open|switch\s+to)', t, re.I)
+        and re.search(r'(?:訓練|課表|主頁|首頁|飲食|營養|記帳|休息|恢復|睡眠|準備度|記錄|紀錄|日曆|歷史|商店|裝備|設定|個人檔案|workout|training|diet|nutrition|recovery|records|calendar|store|settings)', t, re.I)
+        and not re.search(r'(?:吃什麼|食咩|食乜|買什麼|買咩|護腕|助力帶|腰帶|推薦課表|揀套|幫我加)', t, re.I)
+    ):
+        tp = 'workout'
+        if re.search(r'(?:飲食|營養|記帳|diet|nutrition)', t, re.I):
+            tp = 'nutrition'
+        elif re.search(r'(?:休息|恢復|睡眠|準備度|recovery)', t, re.I):
+            tp = 'recovery'
+        elif re.search(r'(?:記錄|紀錄|日曆|歷史|records|calendar)', t, re.I):
+            tp = 'records'
+        elif re.search(r'(?:商店|裝備|store)', t, re.I):
+            tp = 'store'
+        elif re.search(r'(?:設定|個人檔案|settings)', t, re.I):
+            tp = 'settings'
+        return intent_to_agent_routing({'intent': 'NAVIGATE_PAGE', 'confidence': 0.94, 'actionParams': {'targetPage': tp, 'uiAction': 'NONE'}})
+
+    if (
+        re.search(r'(?:睡|瞓|sleep).{0,10}\d+(?:\.\d)?\s*(?:小時|個鐘|hr|h)', t, re.I)
+        and re.search(r'(?:打卡|記錄|精神很好|睡很好|熟睡|充沛|狀態很好|logged|feel\s+great)', t, re.I)
+        and not re.search(r'(?:減量|輕量|點操|怎麼練|想動|要練)', t, re.I)
+    ):
+        sm = re.search(r'(\d+(?:\.\d)?)\s*(?:小時|個鐘|hr|h)', t, re.I)
+        hrs = float(sm.group(1)) if sm else 8.0
+        return intent_to_agent_routing({'intent': 'LOG_RECOVERY', 'confidence': 0.94, 'actionParams': {'sleepHours': hrs, 'quality': 4 if hrs >= 7 else 2}})
 
     if re.search(r'(?:推介|推薦|建議|揀|選|排|編|安排|設計|適合|合適|唔知練咩|不知道練什麼|不知道該練什麼|recommend|suggest|best\s+(?:workout|routine|plan)|workout\s+plan|training\s+plan)', t, re.I) and re.search(r'(?:課表|計畫|計劃|訓練|routine|program|plan|操|練)', t, re.I):
         return intent_to_agent_routing({'intent': 'RECOMMEND_ROUTINE', 'confidence': 0.9})
+
+    if (
+        re.search(r'(?:我?剛?剛?(?:吃了|食咗|吃過|飲咗|喝了|吃了個)|幫我?記錄.*(?:餐|吃|喝|便當|套餐|牛排|飯|麵|蛋|雞|漢堡|麥當勞|可樂|豆漿|乳清)|log\s+(?:my\s+)?(?:meal|breakfast|lunch|dinner|snack|food)|i\s+(?:ate|had)\b)', t, re.I)
+        or re.search(r'(?:大卡|卡路里|kcal|蛋白質|早餐|午餐|晚餐|麥香魚|大麥克|麥當勞|套餐)', t, re.I)
+    ):
+        return intent_to_agent_routing({'intent': 'LOG_MEAL', 'confidence': 0.92})
+
+    is_volume_or_retro_question = bool(
+        re.search(r'(?:嗎|呢|[？?]|夠不夠|夠唔夠|算多|算少|太少|太多|運動量|訓練量|頻率|前一週|上一週|上週|上個禮拜|上星期|每週|一週)', t)
+    )
+    if not is_volume_or_retro_question and re.search(r'(?:幫我?(?:加|新增|建|建立|做|開)(?:一個?|一套)?.*課表|(?:add|create|make|build)\s+(?:a\s+)?(?:new\s+)?(?:workout|routine)|練胸|胸推|推胸|推日|練背|拉日|練腿|深蹲|課表|workout)', t, re.I):
+        return intent_to_agent_routing({'intent': 'CREATE_WORKOUT', 'confidence': 0.92})
+
     return intent_to_agent_routing({'intent': 'GENERAL_CHAT', 'confidence': 0.5, 'requires_prescription': False})
 
 
@@ -3271,12 +3764,74 @@ _SHORT_DECLINE_PENDING_RE = re.compile(
 )
 
 
+HEAVY_ACTION_INTENTS = {
+    'RECOMMEND_ROUTINE', 'CREATE_WORKOUT', 'CUSTOMIZE_ROUTINE', 'MODIFY_ACTIVE_WORKOUT',
+    'FINISH_WORKOUT', 'LOG_MEAL', 'LOG_RECOVERY', 'RECOVERY_DELOAD_PLAN',
+    'UPDATE_PROFILE_GOAL', 'NAVIGATE_PAGE', 'STORE_GEAR_RECOMMEND', 'NUTRITION_RECOMMEND_MEAL'
+}
+
+
+def _enforce_anti_mishear_guard(msg: str, routed: dict, has_pending: bool, is_en: bool = False) -> dict:
+    """Prevent 1-char ASR mishearings, stray fragments, or low-confidence guesses from triggering heavy actions."""
+    if not isinstance(routed, dict):
+        return routed
+    if has_pending:
+        return routed
+
+    core = re.sub(r'[\s\.,!?。，！？、…\-—~]+', '', str(msg or ''))
+    router_src = routed.get('routerSource') or 'guard'
+
+    def _clarify(reply_zh: str, reply_en: str) -> dict:
+        return intent_to_agent_routing({
+            'intent': 'GENERAL_CHAT',
+            'confidence': 0.3,
+            'clarifyNeeded': True,
+            'coachReply': reply_en if is_en else reply_zh,
+            'routerSource': router_src,
+        })
+
+    is_tiny_ascii = bool(re.fullmatch(r'[A-Za-z0-9]+', core)) and len(core) <= 2 and core.lower() not in ('hi', 'ok', 'no')
+    if (len(core) <= 1 and core != '喂') or is_tiny_ascii:
+        return _clarify(
+            f'剛才只聽到「{core}」，沒太聽清楚，可以多說幾個字嗎？' if core else '剛才沒太聽清楚，可以再說一次嗎？',
+            f'I only caught "{core}" — could you say a bit more?' if core else "I didn't quite catch that — could you say it again?"
+        )
+
+    intent = str(routed.get('intent') or 'GENERAL_CHAT').upper()
+    conf = float(routed.get('confidence') or 0.0)
+    if intent in HEAVY_ACTION_INTENTS:
+        if conf < 0.72:
+            return _clarify(
+                '剛才沒太聽清楚，可以再說清楚一點你想做什麼嗎？',
+                "I didn't quite catch that — could you clarify what you'd like to do?"
+            )
+        if intent == 'RECOMMEND_ROUTINE' and len(core) < 3 and not re.search(r'(?:課表|routine|plan)', core, re.I):
+            return _clarify(
+                '剛才沒太聽清楚，你是想請我推薦新課表嗎？',
+                "I didn't quite catch that — would you like me to recommend a new workout routine?"
+            )
+        if intent == 'FINISH_WORKOUT' and not re.search(r'(?:收工|結束|完成|練完|操完|不練|唔操|finish|end|done)', core, re.I):
+            return _clarify(
+                '剛才沒太聽清楚，你是想結束今天的訓練嗎？',
+                "I didn't quite catch that — did you want to finish today's workout?"
+            )
+        if intent in ('LOG_MEAL', 'UPDATE_PROFILE_GOAL') and len(core) < 3:
+            return _clarify(
+                '剛才沒太聽清楚，可以再說清楚一點嗎？',
+                "I didn't quite catch that — could you say a bit more?"
+            )
+
+    return routed
+
+
 def classify_semantic_intent(user_message: str, history=None, runtime_context: dict = None) -> dict:
     """
     LLM-First Semantic JSON Intent Router & Structured Action Planner using recent turns
     (excluding welcome message) + rich live app context + pendingAction.
     """
     msg = str(user_message or '').strip()
+    if _is_acute_injury_emergency(msg):
+        return intent_to_agent_routing({'intent': 'EMERGENCY_STOP_WORKOUT', 'confidence': 0.98, 'routerSource': 'safety_deterministic'})
     ctx = runtime_context if isinstance(runtime_context, dict) else {}
     workout = ctx.get('workout') if isinstance(ctx.get('workout'), dict) else {}
     saved_routines = ctx.get('savedRoutines') if isinstance(ctx.get('savedRoutines'), list) else []
@@ -3288,7 +3843,7 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
     fb = _fallback_semantic_intent(msg, pending_action, workout)
     fb['routerSource'] = 'fallback'
     if has_pending and len(msg) <= 6 and (_SHORT_CONFIRM_PENDING_RE.match(msg) or _SHORT_DECLINE_PENDING_RE.match(msg)):
-        return fb
+        return _enforce_anti_mishear_guard(msg, fb, has_pending=has_pending, is_en=False)
 
     pending_label = pending_action.get('title') or pending_action.get('routineName') or '' if has_pending else ''
     pending_opts = pending_action.get('options') if (has_pending and isinstance(pending_action.get('options'), list)) else None
@@ -3327,14 +3882,18 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
         "- FINISH_WORKOUT: ONLY when State is ACTIVE and user wants to wrap up/finish the whole workout session. actionParams: {\"wantsNutritionNext\":true}\n"
         "- NUTRITION_RECOMMEND_MEAL: asks remaining calories/protein, what to eat at any venue (茶餐廳/7-11/小七/7仔/全家/麥當勞/壽司/宵夜 etc), OR says previous meal options are unavailable ('沒有呢'/'都沒有'/'賣完了'/'換別的'). Default region is Taiwan (台灣門市). ONLY pick real Taiwan items from VerifiedStoreMenuRAG — NEVER invent items and NEVER use HK brands (7-SELECT/維他奶). STRICT ANTI-REPETITION: NEVER repeat any product/brand/main protein listed in RejectedUnavailableItems or PendingAction.options! Switch to completely different shelf categories (e.g. 鹽味毛豆莢, 關東煮板豆腐＋白蘿蔔, 現蒸地瓜, 光泉低脂鮮乳, 統一AB無加糖優酪乳, 石安牧場蛋沙拉三明治, 雙蔬鮪魚御飯糰, 大成嫩雞胸). actionParams: {\"venue\":\"...\",\"mealType\":\"dinner|lunch|snack|breakfast\",\"options\":[{\"label\":\"方案 A\",\"foodName\":\"...\",\"calories\":420,\"protein\":38,\"carbs\":35,\"fat\":12},{\"label\":\"方案 B\",\"foodName\":\"...\",\"calories\":360,\"protein\":34,\"carbs\":28,\"fat\":10}]}\n"
         "- RECOVERY_DELOAD_PLAN: reports poor sleep/all-nighter/fatigue AND still wants a lighter/safe workout today (not refusing). Infer proportional weightScale (0.65-0.90) & dropSets (1-2). actionParams: {\"sleepHours\":4,\"quality\":2,\"weightScale\":0.8,\"dropSets\":1,\"restSeconds\":150,\"reason\":\"...\"}\n"
-        "- UPDATE_PROFILE_GOAL: updates weight/height/age OR shifts goal (e.g. 精實啲=fatloss, 變大隻=muscle, 維持=fitness) or experience. actionParams: {\"weightKg\":null,\"heightCm\":null,\"age\":null,\"goal\":\"fatloss|muscle|fitness|null\",\"experience\":null}\n"
+        "- UPDATE_PROFILE_GOAL: user reports ANY body metric update or goal/experience shift in natural phrasing — absolute weight ('我現在的體重是69公斤'/'I weigh 68.5kg'), relative weight change ('我發現我現在重了兩公斤'/'最近瘦了3公斤'/'gained 2kg'/'lost 1.5kg'), height, age, or goal (精實啲=fatloss, 變大隻=muscle, 維持=fitness). For relative weight changes, ALWAYS set signed weightDeltaKg (e.g. 2 or -3) AND compute weightKg = User.weight + weightDeltaKg; for absolute weight set weightKg and weightDeltaKg:null. actionParams: {\"weightKg\":null,\"weightDeltaKg\":null,\"heightCm\":null,\"age\":null,\"goal\":\"fatloss|muscle|fitness|null\",\"experience\":null}\n"
         "- CUSTOMIZE_ROUTINE: adjusts routine for short time or avoiding equipment/movements (avoidEquipment uses [\"barbell\",\"dumbbell\",\"cable\",\"machine\",\"bodyweight\"]). actionParams: {\"targetDay\":null,\"targetMuscle\":null,\"timeMinutes\":null,\"maxExercises\":null,\"maxWorkingSets\":null,\"restSeconds\":null,\"avoidEquipment\":[],\"avoidExercises\":[],\"customLabel\":\"...\"}\n"
         "- STORE_GEAR_RECOMMEND: asks for gym gear/wraps/straps/sleeves/belt OR grip/wrist support tools from StoreGear IDs. actionParams: {\"gearId\":\"gear_wrist_wraps|gear_lifting_straps|gear_knee_sleeves|gear_lifting_belt\",\"formTip\":\"...\"}\n"
-        "- CREATE_WORKOUT: single specific exercise/body-part prescription right now.\n"
-        "- MODIFY_ACTIVE_WORKOUT: mid-workout set/weight/reps edit, swap, or acute joint pain.\n"
-        "- LOG_MEAL: log an already eaten food item directly.\n"
+        "- CREATE_WORKOUT: user wants to add/create a new custom workout routine (e.g. 幫我加課表 / 幫我加一個練胸的課表). Pick 3-5 IDs from (chest: bp,inc_bp,db_press,inc_db,chest_machine,pec_deck,tricep_push; back: dl,barbell_row,lat_pulldown,seated_cable_row,db_curl; legs: sq,leg_press,rdl,lying_leg_curl,calf_standing; shoulders: ohp,db_shoulder_press,lat_raise,face_pull; arms: barbell_curl,hammer_curl,tricep_push; core: plank,cable_crunch,hanging_leg_raise). actionParams: {\"routineName\":\"...\",\"targetMuscles\":[\"chest\"],\"exerciseIds\":[\"bp\",\"inc_db\",\"pec_deck\",\"tricep_push\"],\"setsPerExercise\":3,\"reps\":10,\"restSeconds\":90}\n"
+        "- MODIFY_ACTIVE_WORKOUT: explicit mid-workout set/weight/reps edit, swap, or mild-to-moderate joint discomfort (NEVER for general questions about past workouts or weekly training volume, and NEVER emit SWAP_EXERCISE for acute injury or sprain).\n"
+        "- EMERGENCY_STOP_WORKOUT: immediate workout termination when user reports acute injury, sprain, strain, dizziness, chest pain, numbness, bleeding, or severe pain (e.g. '我好像受傷了', '我好像扭到了').\n"
+        "- LOG_MEAL: user states they ate or drank any food/meal/combo (e.g. 我吃了麥當勞的麥香魚套餐飲無糖可樂 / 剛吃雞腿便當). Estimate realistic macros (sugar-free drinks like 無糖可樂/Zero/無糖茶 = 0 kcal, include them in foodName). actionParams: {\"foodName\":\"...\",\"calories\":710,\"protein\":19,\"carbs\":80,\"fat\":34,\"mealType\":\"breakfast|lunch|dinner|snack\"}\n"
+        "- NAVIGATE_PAGE: switch app tabs, open/close chat, switch language, start empty workout, open recommended splits, or hang up/end call. actionParams: {\"targetPage\":\"workout|nutrition|recovery|records|store|settings|null\",\"uiAction\":\"OPEN_CHAT|CLOSE_CHAT|SET_LANG_EN|SET_LANG_ZH|START_EMPTY_WORKOUT|OPEN_RECOMMENDED_MODAL|END_CALL|NONE\"}\n"
+        "- LOG_RECOVERY: log normal sleep/recovery check-in WITHOUT requesting a deload workout (e.g. 昨晚睡了8小時精神很好幫我打卡). actionParams: {\"sleepHours\":8,\"quality\":4}\n"
         "- SKIP_OR_REST: explicitly refuse/skip today completely.\n"
-        "- GENERAL_CHAT: pure greeting, chat, or declining PendingAction.\n"
+        "- GENERAL_CHAT: pure greeting, general fitness/training-volume/frequency/technique/retrospective Q&A (e.g. '前一週深蹲一次跑步一次這樣夠嗎運動量'), chat, or declining PendingAction.\n"
+        "ANTI-MISHEAR SAFETY: NEVER guess or trigger heavy workflow/action intents (RECOMMEND_ROUTINE, CREATE_WORKOUT, MODIFY_ACTIVE_WORKOUT, FINISH_WORKOUT, LOG_MEAL, UPDATE_PROFILE_GOAL, NAVIGATE_PAGE, etc.) on 1-3 character ASR fragments, cut-off words, or unclear phrases when PendingAction is NONE. Output {\"intent\":\"GENERAL_CHAT\",\"confidence\":0.35,\"clarifyNeeded\":true,\"coachReply\":\"剛才沒太聽清楚，可以再說一次你想做什麼嗎？\"} instead.\n"
         f"{critical_output_line}"
     )
     recent_user_turns = [m['content'] for m in clean_hist if m.get('role') == 'user'][-3:]
@@ -3396,15 +3955,15 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
         )
         parsed = extract_json_object(res.get('content', ''))
         if not parsed or not parsed.get('intent'):
-            return fb
+            return _enforce_anti_mishear_guard(msg, fb, has_pending=has_pending, is_en=is_en_output)
         parsed['routerSource'] = 'llm'
         if has_pending and str(parsed.get('intent', '')).upper() == 'RECOMMEND_ROUTINE' and len(msg) <= 18 and not re.search(r'課表|計畫|計劃|換|別|另|routine|plan', msg, re.I):
             if not _DECLINE_PENDING_RE.search(msg):
                 c_intent = 'CONFIRM_START_WORKOUT' if ptype == 'START_RECOMMENDED_ROUTINE' else 'CONFIRM_PENDING_ACTION'
-                return intent_to_agent_routing({'intent': c_intent, 'confidence': 0.92, 'routerSource': 'llm'})
-        return intent_to_agent_routing(parsed)
+                return _enforce_anti_mishear_guard(msg, intent_to_agent_routing({'intent': c_intent, 'confidence': 0.92, 'routerSource': 'llm'}), has_pending=has_pending, is_en=is_en_output)
+        return _enforce_anti_mishear_guard(msg, intent_to_agent_routing(parsed), has_pending=has_pending, is_en=is_en_output)
     except Exception:
-        return fb
+        return _enforce_anti_mishear_guard(msg, fb, has_pending=has_pending, is_en=is_en_output)
 
 
 def _format_compact_profile(profile: dict) -> str:
@@ -3733,12 +4292,22 @@ def _open_coach_token_stream(prep: dict, force_local: bool = False):
                     'message': f"{prov['label']} 目前處於額度冷卻中，已自動切換至地端模型繼續服務。",
                 })
                 continue
+            ok_q, reason_q = CLOUD_QUOTA_GUARD.try_acquire(pname, 'chat')
+            if not ok_q:
+                warnings.append({
+                    'code': 'CLOUD_QUOTA_RESERVE_FALLBACK',
+                    'source': f"cloud:{pname}",
+                    'message': f"{prov['label']} 已達 50% 安全保留額度上限（{reason_q}），自動切換至地端模型繼續服務。",
+                })
+                continue
             try:
                 it = iter(stream_cloud_llm_chat(prov, messages, max_tokens=max_tokens, temperature=0.4, timeout=20.0))
                 first_tok = next(it, None)
                 if first_tok is not None:
                     return first_tok, it, f"cloud:{pname}", warnings
+                CLOUD_QUOTA_GUARD.release_on_failure(pname, 'chat')
             except urllib.error.HTTPError as he:
+                CLOUD_QUOTA_GUARD.release_on_failure(pname, 'chat')
                 body_txt = ''
                 try:
                     body_txt = he.read().decode('utf-8', errors='ignore')[:240]
@@ -3755,6 +4324,7 @@ def _open_coach_token_stream(prep: dict, force_local: bool = False):
                     ),
                 })
             except Exception as exc:
+                CLOUD_QUOTA_GUARD.release_on_failure(pname, 'chat')
                 is_q = _is_quota_error(exc)
                 _mark_provider_cooldown(pname, 300 if is_q else 60, str(exc))
                 warnings.append({
@@ -3935,6 +4505,8 @@ def stream_ollama_coach_sse(handler, user_id: str, user_message: str, agent_role
         for tok in rest_iter:
             _emit_tok(tok)
     except Exception as stream_err:
+        if llm_backend.startswith('cloud:') and _is_quota_error(stream_err):
+            _mark_provider_cooldown(llm_backend.split(':', 1)[1], 300, str(stream_err))
         if not full_raw:
             write_sse('error', {'error': str(stream_err)})
             return
@@ -4009,15 +4581,19 @@ def get_sensevoice_recognizer():
         return _sensevoice_rec
     with _sensevoice_lock:
         if _sensevoice_rec is None:
-            model_path = hf_hub_download('csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17', 'model.int8.onnx')
-            tokens_path = hf_hub_download('csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17', 'tokens.txt')
-            _sensevoice_rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
-                model=model_path,
-                tokens=tokens_path,
-                num_threads=4,
-                use_itn=True,
-                language='auto'
-            )
+            try:
+                model_path = hf_hub_download('csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17', 'model.int8.onnx')
+                tokens_path = hf_hub_download('csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17', 'tokens.txt')
+                _sensevoice_rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+                    model=model_path,
+                    tokens=tokens_path,
+                    num_threads=4,
+                    use_itn=True,
+                    language='auto'
+                )
+            except Exception as sv_err:
+                print(f"[SenseVoice Init Fallback to Whisper] {sv_err}")
+                return None
     return _sensevoice_rec
 
 
@@ -4090,8 +4666,12 @@ def refine_voice_transcript(raw_text: str, stt_lang: str = 'zh-HK', active_exerc
         (r'(?:與清|魚清|乳輕)', '乳清'),
         (r'(?:蛋百|但白)', '蛋白'),
         (r'(?:卡路裡|卡路理|卡努里|卡洛里)', '卡路里'),
-        (r'((?:加|減|重|輕|推|蹲|舉|調到|改成)[^，。,.]{0,6}\d+|[一二兩三四五六七八九十半\d]+)\s*(?:公升|公里)', r'\1公斤'),
+        (r'((?:加|減|降|升|重|輕|推|蹲|舉|調到|改成|換成|設成|槓鈴|啞鈴|深蹲|臥推|硬舉|肩推|划船|腿推)[^，。,.]{0,8}[一二兩三四五六七八九十半\d]+)\s*(?:公升|公里)', r'\1公斤'),
         (r'呢租', '呢組'),
+        (r'((?:我|好像|似乎|感覺|覺得|剛剛|剛才|不小心|有點|有啲|腳|踝|腰|背|肩|手|腕|肘|膝|頸|脖子)\s*(?:好像|有點|有啲)?\s*)(?:流|留|溜)到(了|咗|左)?', r'\1扭到\2'),
+        (r'(?:流|留|溜)傷', '扭傷'),
+        (r'拉\s*倒(了|咗|左)?', r'拉到\1'),
+        (r'閃\s*倒(了|咗|左)?', r'閃到\1'),
     ]
     for pattern, repl in homophone_rules:
         text = re.sub(pattern, repl, text)
@@ -4151,7 +4731,7 @@ def transcribe_wav_bytes(wav_bytes: bytes, stt_lang: str = 'cmn-Hant-TW', output
     if sampwidth == 2:
         pcm = np.frombuffer(raw_frames, dtype=np.int16).astype(np.float32) / 32768.0
     elif sampwidth == 4:
-        pcm = np.frombuffer(raw_frames, dtype=np.float32).copy()
+        pcm = np.frombuffer(raw_frames, dtype=np.int32).astype(np.float32) / 2147483648.0
     else:
         raise ValueError(f"Unsupported WAV sample width: {sampwidth}")
 
@@ -4160,7 +4740,7 @@ def transcribe_wav_bytes(wav_bytes: bytes, stt_lang: str = 'cmn-Hant-TW', output
 
     duration_sec = float(len(pcm)) / float(framerate)
     rms = float(np.sqrt(np.mean(pcm ** 2))) if len(pcm) > 0 else 0.0
-    if duration_sec < 0.25 or rms < 0.0022:
+    if duration_sec < 0.16 or rms < 0.0022:
         return {'text': '', 'rawText': '', 'empty': True, 'durationSec': round(duration_sec, 2), 'reason': 'silence'}
 
     if framerate != 16000:
@@ -4198,7 +4778,9 @@ def transcribe_wav_bytes(wav_bytes: bytes, stt_lang: str = 'cmn-Hant-TW', output
     if model is None:
         raise RuntimeError("本機語音辨識引擎未就緒。")
 
-    is_en = str(stt_lang or '').lower().startswith('en')
+    low_stt = str(stt_lang or '').lower()
+    is_en = low_stt.startswith('en')
+    whisper_lang = 'en' if is_en else ('zh' if (low_stt.startswith('zh') or low_stt.startswith('cmn') or low_stt.startswith('yue')) else None)
     ex_prompt = f"目前進行動作：{active_exercise}。" if active_exercise else ""
     if is_en:
         prompt = f"Gym fitness and nutrition voice command: squat, bench press, deadlift, leg press, RPE, add 5 kg, drop weight, rest timer, calories, protein. {ex_prompt}"
@@ -4208,7 +4790,7 @@ def transcribe_wav_bytes(wav_bytes: bytes, stt_lang: str = 'cmn-Hant-TW', output
     with _whisper_lock:
         result = model.transcribe(
             pcm,
-            language='en' if is_en else 'zh',
+            language=whisper_lang,
             fp16=False,
             condition_on_previous_text=False,
             no_speech_threshold=0.55,
@@ -4271,15 +4853,27 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        content_len = int(self.headers.get('Content-Length', 0))
+        try:
+            content_len = int(self.headers.get('Content-Length', 0))
+        except Exception:
+            self.send_json(400, {'success': False, 'error': 'Invalid Content-Length'})
+            return
+        if content_len < 0 or content_len > 12 * 1024 * 1024:
+            self.send_json(413, {'success': False, 'error': 'Request payload too large (max 12MB)'})
+            return
         post_body = self.rfile.read(content_len) if content_len > 0 else b'{}'
 
+        ctype_hdr = str(self.headers.get('Content-Type', '')).lower()
+        is_binary_audio = ('audio/' in ctype_hdr) or ('application/octet-stream' in ctype_hdr)
         json_parse_error = False
-        try:
-            data = json.loads(post_body.decode('utf-8')) if post_body else {}
-        except Exception:
+        if is_binary_audio:
             data = {}
-            json_parse_error = True
+        else:
+            try:
+                data = json.loads(post_body.decode('utf-8')) if post_body else {}
+            except Exception:
+                data = {}
+                json_parse_error = True
 
         parsed_path = urllib.parse.urlparse(self.path).path
         if parsed_path in ('/mcp', '/api/mcp/rpc'):
@@ -4308,10 +4902,10 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
         if self.path.startswith('/api/tts'):
             try:
                 self.handle_tts(
-                    data.get('text', ''),
-                    data.get('gender', 'male').lower(),
-                    data.get('lang', 'zh'),
-                    data.get('rate', '1.0')
+                    str(data.get('text') or ''),
+                    str(data.get('gender') or 'male').lower(),
+                    str(data.get('lang') or 'zh'),
+                    str(data.get('rate') or '1.0')
                 )
             except Exception as e:
                 self.send_json(500, {'error': f"TTS Server Error: {str(e)}"})
@@ -4818,16 +5412,35 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
                 except Exception as ollama_err:
                     print(f"[Vision Primary Error] {ollama_err}")
                     env_gem_key = get_gemini_api_key()
-                    if env_gem_key:
-                        try:
-                            out = analyze_meal_with_gemini(b64_data, mime_type, env_gem_key, goal=goal, output_lang=output_lang)
-                            out.pop('model', None)
-                            self.send_json(200, {'success': True, **out})
-                            return
-                        except Exception as gem_err:
-                            print(f"[Vision Fallback Error] {gem_err}")
-                            self.send_json(502, {'success': False, 'error': '餐點影像辨識暫時無法連線，請稍後重試或手動輸入。'})
-                            return
+                    if env_gem_key and not _is_provider_cooling_down('gemini'):
+                        ok_vis, reason_vis = CLOUD_QUOTA_GUARD.try_acquire('gemini', 'vision')
+                        if ok_vis:
+                            try:
+                                out = analyze_meal_with_gemini(b64_data, mime_type, env_gem_key, goal=goal, output_lang=output_lang)
+                                out.pop('model', None)
+                                self.send_json(200, {'success': True, **out})
+                                return
+                            except urllib.error.HTTPError as ghe:
+                                CLOUD_QUOTA_GUARD.release_on_failure('gemini', 'vision')
+                                err_b = ''
+                                try:
+                                    err_b = ghe.read().decode('utf-8', errors='ignore')[:200]
+                                except Exception:
+                                    pass
+                                if _is_quota_error(ghe, err_b):
+                                    _mark_provider_cooldown('gemini', 300, f"vision HTTP {ghe.code}")
+                                print(f"[Vision Fallback HTTPError] {ghe.code}: {err_b}")
+                                self.send_json(502, {'success': False, 'error': '餐點影像辨識暫時無法連線，請稍後重試或手動輸入。'})
+                                return
+                            except Exception as gem_err:
+                                CLOUD_QUOTA_GUARD.release_on_failure('gemini', 'vision')
+                                if _is_quota_error(gem_err):
+                                    _mark_provider_cooldown('gemini', 300, str(gem_err))
+                                print(f"[Vision Fallback Error] {gem_err}")
+                                self.send_json(502, {'success': False, 'error': '餐點影像辨識暫時無法連線，請稍後重試或手動輸入。'})
+                                return
+                        else:
+                            print(f"[Vision Quota Guard] {reason_vis}")
                     self.send_json(503, {'success': False, 'error': '餐點影像辨識服務目前忙碌中，請稍後重試或手動輸入。'})
             except Exception as e:
                 print(f"[Vision Server Error] {e}")
@@ -5288,6 +5901,31 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
             )
             self.send_json(200, {'success': True, 'workout': saved})
 
+        elif self.path.startswith('/api/live/token'):
+            sess_uid = self.headers.get('X-User-Id') or data.get('sessionUserId') or ''
+            target_uid, status, err = enforce_user_isolation(sess_uid, data.get('userId'), self.headers)
+            if err:
+                self.send_json(status, {'success': False, 'fallbackToLocalVoice': True, 'error': err})
+                return
+            req_model = str(data.get('model') or os.environ.get('GEMINI_LIVE_MODEL') or 'gemini-4-live').strip()
+            tok_res = create_gemini_live_ephemeral_token(model=req_model, user_id=target_uid)
+            http_status = 200 if tok_res.get('success') else int(tok_res.pop('status', 503))
+            tok_res.pop('status', None)
+            self.send_json(http_status, tok_res)
+
+        elif self.path.startswith('/api/live/session-end'):
+            sess_uid = self.headers.get('X-User-Id') or data.get('sessionUserId') or ''
+            target_uid, status, err = enforce_user_isolation(sess_uid, data.get('userId'), self.headers)
+            if err:
+                self.send_json(status, {'success': False, 'error': err})
+                return
+            try:
+                dur_sec = max(0.0, min(720.0, float(data.get('durationSec') or 0.0)))
+            except Exception:
+                dur_sec = 0.0
+            CLOUD_QUOTA_GUARD.reconcile_live_minutes(reserved_minutes=12.0, actual_minutes=dur_sec / 60.0)
+            self.send_json(200, {'success': True, 'reconciledDurationSec': round(dur_sec, 1)})
+
         elif self.path.startswith('/api/admin/e2e/run'):
             if not verify_admin_token(self.headers):
                 self.send_json(403, {'success': False, 'error': '權限不足：需要管理者驗證身分才可執行自動化 E2E 測試'})
@@ -5339,13 +5977,19 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
                     if not b64_audio:
                         self.send_json(400, {'success': False, 'error': 'Missing audio data'})
                         return
-                    wav_bytes = base64.b64decode(b64_audio)
+                    try:
+                        wav_bytes = base64.b64decode(b64_audio, validate=True)
+                    except Exception:
+                        self.send_json(400, {'success': False, 'error': 'Invalid base64 audio payload'})
+                        return
                     stt_lang = str(data.get('sttLang', 'zh-HK'))
                     output_lang = str(data.get('outputLang', 'zh'))
                     active_ex = str(data.get('activeExercise', ''))
 
                 stt_res = transcribe_wav_bytes(wav_bytes, stt_lang=stt_lang, output_lang=output_lang, active_exercise=active_ex)
                 self.send_json(200, {'success': True, **stt_res})
+            except (ValueError, wave.Error) as bad_wav:
+                self.send_json(400, {'success': False, 'error': f"音訊格式錯誤：{bad_wav}"})
             except Exception as e:
                 print(f"[STT Error] {e}")
                 self.send_json(500, {'success': False, 'error': f"語音解析失敗：{e}"})
@@ -5415,11 +6059,15 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
 
         elif parsed.path == '/api/health':
             cloud_provs = [p['name'] for p in get_configured_cloud_llm_providers()]
+            quota_snap = CLOUD_QUOTA_GUARD.get_snapshot()
+            gem_live_throttled = bool((((quota_snap.get('providers') or {}).get('gemini') or {}).get('live') or {}).get('throttled'))
             self.send_json(200, {
                 'ok': True,
                 'status': 'healthy',
                 'cloudProvidersConfigured': cloud_provs,
+                'geminiLiveReady': bool(get_gemini_api_key()) and (not _is_provider_cooling_down('gemini')) and (not gem_live_throttled),
                 'cloudCooldowns': get_cloud_cooldown_snapshot(),
+                'quotaGuard': quota_snap,
                 'localModel': discover_ollama_model(PREFERRED_CHAT_MODELS),
                 'localRouterModel': discover_ollama_model(PREFERRED_ROUTER_MODELS),
                 'mcpProtocolVersion': mcp_protocol.MCP_PROTOCOL_VERSION,
@@ -5683,10 +6331,25 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
         cache_key = hashlib.md5(f"v3::{qwen_voice_id}::{fallback_voice_id}::{rate_str}::{pitch_str}::{speech_text}".encode('utf-8')).hexdigest()
         cache_file = os.path.join(CACHE_DIR, f"{cache_key}.mp3")
 
-        if not os.path.exists(cache_file):
+        need_synth = (not os.path.exists(cache_file)) or (os.path.getsize(cache_file) <= 0)
+        if need_synth:
+            tmp_file = f"{cache_file}.{uuid.uuid4().hex}.tmp"
             try:
-                asyncio.run(synthesize_speech(speech_text, fallback_voice_id, rate_str, pitch_str, cache_file))
+                async def _synth_with_timeout():
+                    await asyncio.wait_for(
+                        synthesize_speech(speech_text, fallback_voice_id, rate_str, pitch_str, tmp_file),
+                        timeout=15.0,
+                    )
+                asyncio.run(_synth_with_timeout())
+                if not os.path.exists(tmp_file) or os.path.getsize(tmp_file) <= 0:
+                    raise RuntimeError("Empty TTS output generated")
+                os.replace(tmp_file, cache_file)
             except Exception as e:
+                try:
+                    if os.path.exists(tmp_file):
+                        os.remove(tmp_file)
+                except Exception:
+                    pass
                 print(f"[TTS Error] {e}")
                 self.send_json(500, {'error': str(e)})
                 return
@@ -5715,6 +6378,7 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
             return
         except Exception as e:
             print(f"[TTS Read Cache Error] {e}")
+            self.send_json(500, {'error': f"TTS cache read error: {e}"})
 
 
 if __name__ == '__main__':

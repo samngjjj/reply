@@ -15,6 +15,7 @@
     { "source": "/api/admin/(.*)", "destination": "/api/gateway" },
     { "source": "/api/stt", "destination": "/api/gateway" },
     { "source": "/api/stt/(.*)", "destination": "/api/gateway" },
+    { "source": "/api/live/(.*)", "destination": "/api/gateway" },
     { "source": "/api/coach/route", "destination": "/api/gateway" },
     { "source": "/api/coach/chat", "destination": "/api/gateway" },
     { "source": "/api/vision/(.*)", "destination": "/api/gateway" },

@@ -35,6 +35,7 @@ export const VALID_SEMANTIC_INTENTS = new Set([
   'NAVIGATE_PAGE',
   'LOG_RECOVERY',
   'SKIP_OR_REST',
+  'EMERGENCY_STOP_WORKOUT',
   'GENERAL_CHAT',
 ]);
 
@@ -360,6 +361,9 @@ export function intentToAgentRouting(semantic) {
   } else if (intent === 'SKIP_OR_REST') {
     route = 'RECOVERY_AGENT';
     involvedAgents = ['recovery'];
+  } else if (intent === 'EMERGENCY_STOP_WORKOUT') {
+    route = 'RECOVERY_AGENT';
+    involvedAgents = ['recovery', 'training'];
   }
 
   const out = {
@@ -368,7 +372,7 @@ export function intentToAgentRouting(semantic) {
     requires_prescription: requiresPrescription,
     route,
     involvedAgents,
-    flags: intent === 'SKIP_OR_REST' ? ['REST_DAY_SKIP'] : [],
+    flags: intent === 'EMERGENCY_STOP_WORKOUT' ? ['EMERGENCY_SAFETY_STOP'] : (intent === 'SKIP_OR_REST' ? ['REST_DAY_SKIP'] : []),
   };
   if (semantic?.targetFocus) {
     out.targetFocus = String(semantic.targetFocus).trim().toLowerCase();
@@ -699,4 +703,173 @@ export async function openCloudStreamWithFallback({ contents, systemInstruction,
     }
   }
   return { upstream: null, kind: 'deterministic', model: 'deterministic', llmBackend: 'deterministic:fallback', warnings };
+}
+
+const ALLOWED_GEMINI_LIVE_MODELS = new Set(['gemini-4-live']);
+
+function _getQuotaState() {
+  const today = new Date().toISOString().slice(0, 10);
+  const g = globalThis.__REPLY_VERCEL_QUOTA__;
+  if (!g || g.date !== today) {
+    globalThis.__REPLY_VERCEL_QUOTA__ = {
+      date: today,
+      liveSessionsUsed: 0,
+      liveMinutesUsed: 0,
+      lastLiveAtMs: 0,
+    };
+  }
+  return globalThis.__REPLY_VERCEL_QUOTA__;
+}
+
+function _quotaCaps() {
+  const toInt = (k, d) => {
+    const n = Number(process.env[k]);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : d;
+  };
+  return {
+    liveSessionsRpdCap: toInt('GEMINI_LIVE_SESSIONS_RPD_CAP', 60),
+    liveMinutesRpdCap: toInt('GEMINI_LIVE_MINUTES_RPD_CAP', 180),
+    liveMinIntervalSec: toInt('GEMINI_LIVE_MIN_INTERVAL_SEC', 3),
+  };
+}
+
+export function getQuotaGuardSnapshot() {
+  const st = _getQuotaState();
+  const caps = _quotaCaps();
+  return {
+    reservePolicy: '50%_tier1_reserve',
+    date: st.date,
+    providers: {
+      gemini: {
+        live: {
+          sessionsUsed: st.liveSessionsUsed,
+          sessionsCap: caps.liveSessionsRpdCap,
+          minutesUsed: Math.round(st.liveMinutesUsed * 100) / 100,
+          minutesCap: caps.liveMinutesRpdCap,
+          minIntervalSec: caps.liveMinIntervalSec,
+        },
+      },
+    },
+  };
+}
+
+export function tryAcquireLiveQuota(userId = '', reserveMinutes = 12.0) {
+  const st = _getQuotaState();
+  const caps = _quotaCaps();
+  const now = Date.now();
+  if (st.lastLiveAtMs > 0 && now - st.lastLiveAtMs < caps.liveMinIntervalSec * 1000) {
+    return { ok: false, reason: 'Live 連線過於頻繁，請稍候再試' };
+  }
+  if (st.liveSessionsUsed + 1 > caps.liveSessionsRpdCap) {
+    return { ok: false, reason: 'Live 每日保留額度已達上限 (50% Tier-1 保護)' };
+  }
+  if (st.liveMinutesUsed + reserveMinutes > caps.liveMinutesRpdCap) {
+    return { ok: false, reason: 'Live 每日分鐘數保留額度已達上限 (50% Tier-1 保護)' };
+  }
+  st.liveSessionsUsed += 1;
+  st.liveMinutesUsed += reserveMinutes;
+  st.lastLiveAtMs = now;
+  return { ok: true, userId };
+}
+
+export function releaseLiveQuota(reservedMinutes = 12.0) {
+  const st = _getQuotaState();
+  st.liveSessionsUsed = Math.max(0, st.liveSessionsUsed - 1);
+  st.liveMinutesUsed = Math.max(0, Math.round((st.liveMinutesUsed - reservedMinutes) * 100) / 100);
+}
+
+export function reconcileLiveMinutes(reservedMinutes = 12.0, actualMinutes = 0) {
+  const st = _getQuotaState();
+  const safeActual = Math.max(0, Math.min(reservedMinutes, Number(actualMinutes) || 0));
+  const delta = reservedMinutes - safeActual;
+  if (delta > 0) {
+    st.liveMinutesUsed = Math.max(0, Math.round((st.liveMinutesUsed - delta) * 100) / 100);
+  }
+}
+
+export async function createGeminiLiveEphemeralToken(model = 'gemini-4-live', userId = '') {
+  const apiKey = getGeminiKey();
+  if (!apiKey) {
+    return { success: false, status: 503, fallbackToLocalVoice: true, error: 'GEMINI_API_KEY not configured' };
+  }
+  const targetModel = String(model || process.env.GEMINI_LIVE_MODEL || 'gemini-4-live').trim();
+  if (!ALLOWED_GEMINI_LIVE_MODELS.has(targetModel)) {
+    return { success: false, status: 400, fallbackToLocalVoice: true, error: `Unsupported Gemini Live model: ${targetModel}` };
+  }
+  if (isProviderCoolingDown('gemini')) {
+    return {
+      success: false,
+      status: 429,
+      code: 'LIVE_QUOTA_COOLDOWN',
+      fallbackToLocalVoice: true,
+      error: 'Gemini 處於冷卻保護中，已切換本機語音模式',
+    };
+  }
+  const acq = tryAcquireLiveQuota(userId, 12.0);
+  if (!acq.ok) {
+    return {
+      success: false,
+      status: 429,
+      code: 'LIVE_QUOTA_RESERVE_REACHED',
+      fallbackToLocalVoice: true,
+      error: acq.reason,
+    };
+  }
+
+  const nowMs = Date.now();
+  const payload = {
+    uses: 1,
+    expireTime: new Date(nowMs + 15 * 60 * 1000).toISOString(),
+    newSessionExpireTime: new Date(nowMs + 60 * 1000).toISOString(),
+  };
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal,
+    });
+    const respData = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      releaseLiveQuota(12.0);
+      const errMsg = String(respData?.error?.message || `HTTP ${resp.status}`);
+      const isQ = resp.status === 429 || /quota|resource_exhausted/i.test(errMsg);
+      if (isQ) markProviderCooldown('gemini', 300, `auth_tokens HTTP ${resp.status}`);
+      return {
+        success: false,
+        status: isQ ? 429 : 503,
+        code: isQ ? 'LIVE_UPSTREAM_QUOTA' : 'LIVE_TOKEN_ERROR',
+        fallbackToLocalVoice: true,
+        error: 'Gemini Live 暫時無法取得連線憑證，已自動切換本機語音模式',
+      };
+    }
+    const tokenName = String(respData?.name || '').trim();
+    if (!tokenName) {
+      releaseLiveQuota(12.0);
+      return { success: false, status: 503, fallbackToLocalVoice: true, error: 'Empty ephemeral token response' };
+    }
+    return {
+      success: true,
+      token: tokenName,
+      model: targetModel,
+      wsUrl:
+        'wss://generativelanguage.googleapis.com/ws/' +
+        'google.ai.generativelanguage.v1beta.GenerativeService.' +
+        `BidiGenerateContentConstrained?access_token=${encodeURIComponent(tokenName)}`,
+      expiresInSec: 900,
+    };
+  } catch {
+    releaseLiveQuota(12.0);
+    return {
+      success: false,
+      status: 503,
+      code: 'LIVE_TOKEN_ERROR',
+      fallbackToLocalVoice: true,
+      error: 'Gemini Live 連線初始化失敗，已自動切換本機語音模式',
+    };
+  } finally {
+    clearTimeout(tid);
+  }
 }

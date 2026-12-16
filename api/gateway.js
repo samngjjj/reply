@@ -3,6 +3,7 @@ import {
   buildCoachSystemPrompt,
   callCloudLlmWithFallback,
   callGeminiGenerate,
+  createGeminiLiveEphemeralToken,
   discoverFlashModels,
   extractJsonObject,
   formatGeminiHistory,
@@ -10,10 +11,12 @@ import {
   getCloudProviderHealth,
   getCloudflareConfig,
   getGeminiKey,
+  getQuotaGuardSnapshot,
   intentToAgentRouting,
   normalizeLang,
   readJsonBody,
   readRawBody,
+  reconcileLiveMinutes,
   resolvePersona,
   setCors,
 } from './_lib/gemini.js';
@@ -70,6 +73,7 @@ const VALID_ACTION_TYPES = new Set([
   'ADD_SET',
   'REMOVE_SET',
   'SWAP_EXERCISE',
+  'EMERGENCY_STOP',
   'SKIP_REST',
   'SET_REST',
   'NONE',
@@ -111,11 +115,33 @@ function normalizeWorkoutAction(raw, userMessage = '') {
   };
 }
 
+const ACUTE_INJURY_NEG_RE = /(?:如果|要是|假設|假如|怎麼預防|點預防|如何避免|以前|曾經|上個月|去年|上次|之前|已經好了|康復了|復原了|唔痛了|不痛了|沒有受傷|沒受傷|冇受傷|沒痛|不痛)/i;
+const ACUTE_INJURY_TERM_RE = /(?:受傷|扭到|扭傷|拉傷|拉親|拉到|閃到|閃腰|抽筋|脫臼|骨折|流血|出血|腫起來|腫咗|腫了|發麻|麻痺|麻木|頭暈|暈眩|眼前發黑|快暈|噁心|想吐|胸痛|胸悶|喘不過氣|劇痛|痛到受不了|喀一聲|啪一聲|injured|injury|sprain|strain|pulled\s+a\s+muscle|twisted|dizzy|faint|chest\s*pain|bleeding|numb)/i;
+const ACUTE_SEVERE_PAIN_RE = /(?:[7-9]|10)\s*(?:分|\/10)/i;
+const PAIN_WORD_RE = /(?:痛|刺痛|不適|唔舒服|hurt|pain)/i;
+
+function isAcuteInjuryEmergency(msg) {
+  let t = String(msg || '').trim();
+  if (!t) return false;
+  t = t
+    .replace(/((?:我|好像|似乎|感覺|覺得|剛剛|剛才|不小心|有點|有啲|腳|踝|腰|背|肩|手|腕|肘|膝|頸|脖子)\s*(?:好像|有點|有啲)?\s*)(?:流|留|溜)到(了|咗|左)?/g, '$1扭到$2')
+    .replace(/(?:流|留|溜)傷/g, '扭傷')
+    .replace(/拉\s*倒(了|咗|左)?/g, '拉到$1')
+    .replace(/閃\s*倒(了|咗|左)?/g, '閃到$1');
+  if (ACUTE_INJURY_NEG_RE.test(t)) return false;
+  if (ACUTE_INJURY_TERM_RE.test(t)) return true;
+  if (ACUTE_SEVERE_PAIN_RE.test(t) && PAIN_WORD_RE.test(t)) return true;
+  return false;
+}
+
 const DECLINE_PENDING_RE = /(?:唔好|唔使|不用|不要|先不用|等陣|遲啲|改天|明天|算了|\bno\b|not\s+now|later|cancel)/i;
 const CONFIRM_PENDING_RE = /^(?:(?:yes|yeah|yep|yup|ok|okay|sure|go|start|係|好|好呀|好啊|可以|得|得呀|開始|開波|即刻|馬上|現在|立即|依家|來吧|嚟啦|沒問題|無問題|當然|確認|套用|記落去|記低|存檔|睇下|睇吓|去睇|帶我去|加入|方案\s*[ABab12]|第一|第二|gogo|let'?s\s*go)[\s,，!！?？。.]*){1,5}$|開始訓練|依家開始|現在開始|立即開始|即刻開始|馬上開始|開始吧|開波|確認套用|確認存檔|記方案|記落去|記低|照咁樣|就這樣|就咁|加入清單|帶我去|去睇|go\s+ahead|let'?s\s*go/i;
 
 function classifyDeterministicIntent(msg, context = {}) {
   const t = String(msg || '').trim();
+  if (isAcuteInjuryEmergency(t)) {
+    return { intent: 'EMERGENCY_STOP_WORKOUT', confidence: 0.98 };
+  }
   const pendingAction = context?.pendingAction && typeof context.pendingAction === 'object' ? context.pendingAction : null;
   const ptype = String(pendingAction?.type || '').trim();
   if (ptype) {
@@ -511,6 +537,20 @@ async function handleCoachRoute(req, res) {
   if (!msg) {
     return res.status(400).json({ success: false, error: 'Empty message' });
   }
+  if (isAcuteInjuryEmergency(msg)) {
+    const tJev = Date.now();
+    return res.status(200).json({
+      success: true,
+      traceId,
+      t_input_received: tIn,
+      t_jev_done: tJev,
+      intent_latency_ms: Math.max(0, tJev - tIn),
+      routerSource: 'safety_deterministic',
+      llmRouted: false,
+      ...intentToAgentRouting({ intent: 'EMERGENCY_STOP_WORKOUT', confidence: 0.98 }),
+      workoutAction: { type: 'EMERGENCY_STOP' },
+    });
+  }
 
   const ctx = data.context || {};
   const pendingAction = ctx.pendingAction && typeof ctx.pendingAction === 'object' ? ctx.pendingAction : null;
@@ -627,7 +667,8 @@ async function handleCoachRoute(req, res) {
       '8. CUSTOMIZE_ROUTINE: wants today/specific routine adapted for short time or avoiding equipment/movements (唔好用槓鈴/barbell, 冇深蹲架, etc). avoidEquipment must use exact codes from ["barbell","dumbbell","cable","machine","bodyweight"]. actionParams: {"targetDay":number_or_null,"targetMuscle":"chest|back|legs|upper|lower|null","timeMinutes":number_or_null,"maxExercises":number_or_null,"maxWorkingSets":number_or_null,"restSeconds":number_or_null,"avoidEquipment":[],"avoidExercises":[],"customLabel":"..."}',
       '9. STORE_GEAR_RECOMMEND: asks for gear/wraps/straps/sleeves/belt OR grip slipping / wrist bending / joint support tools. Pick exact gearId from StoreGear! actionParams: {"gearId":"gear_wrist_wraps|gear_lifting_straps|gear_knee_sleeves|gear_lifting_belt","formTip":"..."}',
       '10. CREATE_WORKOUT: user wants to add/create a new custom workout routine (e.g. 幫我加課表 / 幫我加一個練胸的課表 / add a back routine). Pick 3-5 exact IDs from valid catalog (chest: bp,inc_bp,db_press,inc_db,chest_machine,dips,pec_deck,cable_cross_high,push_up; back: dl,barbell_row,db_row_single,pullup,lat_pulldown,seated_cable_row,straight_arm_pd; legs: sq,leg_press,rdl,bulgarian_split_sq,walking_lunge,leg_ext,lying_leg_curl,hip_thrust,calf_standing; shoulders: ohp,db_shoulder_press,lat_raise,face_pull,rear_delt_fly; arms: barbell_curl,db_curl,hammer_curl,tricep_push,skull_crushers; core: plank,cable_crunch,hanging_leg_raise). actionParams: {"routineName":"...","targetMuscles":["chest"],"exerciseIds":["bp","inc_db","pec_deck","tricep_push"],"setsPerExercise":3,"reps":10,"restSeconds":90}',
-      '11. MODIFY_ACTIVE_WORKOUT: mid-workout set completion, weight/rep adjust, swap exercise, or acute joint pain.',
+      '11. MODIFY_ACTIVE_WORKOUT: mid-workout set completion, weight/rep adjust, swap exercise, or mild-to-moderate joint discomfort (NEVER emit SWAP_EXERCISE for acute injury or sprain).',
+      '17. EMERGENCY_STOP_WORKOUT: immediate workout termination when user reports acute injury, sprain, strain, dizziness, chest pain, numbness, bleeding, or severe pain (e.g. "我好像受傷了", "我好像扭到了").',
       '12. LOG_MEAL: user states they ate or drank any food/meal/combo (e.g. 我吃了麥當勞的麥香魚套餐飲無糖可樂 / 剛吃雞腿便當 / had a Big Mac with Coke Zero). Estimate realistic macros (sugar-free drinks like 無糖可樂/Zero/無糖茶/黑咖啡 = 0 kcal, include them in foodName). actionParams: {"foodName":"...","calories":710,"protein":19,"carbs":80,"fat":34,"mealType":"breakfast|lunch|dinner|snack"}',
       '13. SKIP_OR_REST: explicitly refusing/skipping today completely to rest.',
       '14. GENERAL_CHAT: pure greeting/chat OR declining an active PendingAction.',
@@ -727,6 +768,20 @@ async function handleCoachChat(req, res) {
   const msg = String(data.message || '').trim();
   if (!msg) {
     return res.status(400).json({ success: false, error: 'Empty message' });
+  }
+  if (isAcuteInjuryEmergency(msg)) {
+    const tJev = Date.now();
+    return res.status(200).json({
+      success: true,
+      traceId,
+      t_input_received: tIn,
+      t_jev_done: tJev,
+      intent_latency_ms: Math.max(0, tJev - tIn),
+      routerSource: 'safety_deterministic',
+      llmRouted: false,
+      ...intentToAgentRouting({ intent: 'EMERGENCY_STOP_WORKOUT', confidence: 0.98 }),
+      workoutAction: { type: 'EMERGENCY_STOP' },
+    });
   }
 
   const traceId = String(data.traceId || `tr_${Date.now().toString(36)}`);
@@ -869,6 +924,10 @@ function refineGymTranscript(rawText, sttLang = 'auto') {
     [/(?:卡路裡|卡路理|卡努里|卡洛里)/g, '卡路里'],
     [/((?:加|減|重|輕|推|蹲|舉|調到|改成)[^，。,.]{0,6}\d+|[一二兩三四五六七八九十半\d]+)\s*(?:公升|公里)/g, '$1公斤'],
     [/(呢|這|那|一|兩|三|四|五|幾|\d+)\s*租/g, '$1組'],
+    [/((?:我|好像|似乎|感覺|覺得|剛剛|剛才|不小心|有點|有啲|腳|踝|腰|背|肩|手|腕|肘|膝|頸|脖子)\s*(?:好像|有點|有啲)?\s*)(?:流|留|溜)到(了|咗|左)?/g, '$1扭到$2'],
+    [/(?:流|留|溜)傷/g, '扭傷'],
+    [/拉\s*倒(了|咗|左)?/g, '拉到$1'],
+    [/閃\s*倒(了|咗|左)?/g, '閃到$1'],
   ];
 
   for (const [pat, rep] of rules) {
@@ -1110,8 +1169,10 @@ export default async function handler(req, res) {
       voiceReady: true,
       tts: 'edge-tts',
       geminiConfigured: Boolean(apiKey),
+      geminiLiveReady: Boolean(apiKey),
       cloudProvidersConfigured: cloudHealth.configured,
       cloudCooldowns: cloudHealth.cooldowns,
+      quotaGuard: getQuotaGuardSnapshot(),
       model: getActiveModel(),
       mcpProtocolVersion: '2025-03-26',
       mcpCapabilities: ['tools', 'resources'],
@@ -1121,6 +1182,23 @@ export default async function handler(req, res) {
       payload.discoveredModels = await discoverFlashModels(apiKey);
     }
     return res.status(200).json(payload);
+  }
+
+  if (pathname === '/api/live/token' && req.method === 'POST') {
+    const auth = extractAuthenticatedUser(req);
+    if (!auth || !auth.userId) {
+      return res.status(401).json({ success: false, error: 'Authentication required' });
+    }
+    const body = await readJsonBody(req);
+    const out = await createGeminiLiveEphemeralToken(body?.model || 'gemini-4-live', auth.userId);
+    return res.status(out.success ? 200 : (out.status || 503)).json(out);
+  }
+
+  if (pathname === '/api/live/session-end' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const durMin = Math.max(0, Number(body?.durationSec || 0)) / 60;
+    reconcileLiveMinutes(12.0, durMin);
+    return res.status(200).json({ success: true, quotaGuard: getQuotaGuardSnapshot() });
   }
 
   // 1. Auth & Session Lifecycle
