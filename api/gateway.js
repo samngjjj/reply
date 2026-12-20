@@ -3,21 +3,27 @@ import {
   buildCoachSystemPrompt,
   callCloudLlmWithFallback,
   callGeminiGenerate,
-  createGeminiLiveEphemeralToken,
+  classifyWithGeminiDecisions,
+  createSttStreamToken,
   discoverFlashModels,
   extractJsonObject,
   formatGeminiHistory,
   getActiveModel,
   getCloudProviderHealth,
   getCloudflareConfig,
+  getGeminiDecisionModel,
   getGeminiKey,
+  getGeminiModel,
+  getGeminiSttModel,
   getQuotaGuardSnapshot,
+  getUserMonthlyTokenSoftCap,
+  hasSafetyRiskKeyword,
   intentToAgentRouting,
   normalizeLang,
   readJsonBody,
   readRawBody,
-  reconcileLiveMinutes,
   resolvePersona,
+  sanitizeCoachReply,
   setCors,
 } from './_lib/gemini.js';
 import { retrieveRagWithDiagnostics } from './_lib/rag.js';
@@ -28,16 +34,25 @@ import {
   buildBootstrapPayload,
   buildDeterministicCoachReply,
   buildSessionCookie,
+  checkUserMonthlySoftCap,
   commitEpisodicException,
   enforceUserIsolation,
   evaluateServerCoachOrchestration,
+  executeFastTrackTool,
+  executeUndoAction,
   extractAuthenticatedUser,
   getAllAdminUsers,
   getOrInitUser,
   getStatelessRecentTurns,
   getStoreLists,
+  getUserUsageSummary,
   handleMcpJsonRpc,
   hashPassword,
+  logApiUsage,
+  lookupUserUtteranceCache,
+  parseFastTrackCommand,
+  registerUndoAction,
+  upsertUserUtteranceCache,
   issueAdminToken,
   issueAuthJwt,
   nowIso,
@@ -760,10 +775,12 @@ async function handleCoachRoute(req, res) {
 }
 
 async function handleCoachChat(req, res) {
+  const tIn = Date.now();
   const data = await readJsonBody(req);
   const iso = enforceUserIsolation(req, data.userId);
   if (iso.error) return res.status(iso.status).json({ success: false, error: iso.error });
   const userId = iso.userId;
+  const traceId = String(data.traceId || `tr_${Date.now().toString(36)}`);
 
   const msg = String(data.message || '').trim();
   if (!msg) {
@@ -784,15 +801,18 @@ async function handleCoachChat(req, res) {
     });
   }
 
-  const traceId = String(data.traceId || `tr_${Date.now().toString(36)}`);
   const gender = String(data.gender || 'female').toLowerCase() === 'female' ? 'female' : 'male';
   const coachPersonaReq = String(data.coachPersona || data.coachName || '').trim();
   const autoLang = normalizeLang(data.outputLang) === 'en' ? 'en' : 'zh';
   const { langKey, coachName } = resolvePersona(autoLang, gender, coachPersonaReq);
 
+  const usageGuard = checkUserMonthlySoftCap(userId);
+  const decSig = await classifyWithGeminiDecisions(msg);
+  if (decSig) logApiUsage(userId, 'jev_decision', decSig.model, decSig.inputTokens || 0, 0, decSig.latencyMs || 0);
+
   const statelessHistory = getStatelessRecentTurns(userId, 4);
   appendChatTurn(userId, 'user', msg, data.agentRole || 'SUPERVISOR_AGENT');
-  const orch = evaluateServerCoachOrchestration(userId, msg, data.agentRole || 'SUPERVISOR_AGENT');
+  const orch = evaluateServerCoachOrchestration(userId, msg, data.agentRole || 'SUPERVISOR_AGENT', { decisionSignals: decSig || {} });
   const lists = getStoreLists(userId);
   const isolatedContext = {
     ...(data.context || {}),
@@ -803,6 +823,8 @@ async function handleCoachChat(req, res) {
   let llmBackend = 'deterministic:fallback';
   const degradationWarnings = [...(orch.degradationWarnings || [])];
   if (!data.forceLocal && !orch.jointFallback) {
+    const tLlm0 = Date.now();
+    const isSafety = Boolean(hasSafetyRiskKeyword(msg) || orch.jointFallback || (orch.mcpPrescription && orch.mcpPrescription.prRejected));
     const cloudOut = await callCloudLlmWithFallback({
       systemInstruction: buildCoachSystemPrompt(
         langKey,
@@ -810,22 +832,25 @@ async function handleCoachChat(req, res) {
         isolatedContext,
         data.agentRole || 'SUPERVISOR_AGENT',
         orch.mcpPrescription || data.mcpPrescription || null,
-        orch.ragResults || []
+        orch.ragResults || [],
+        orch
       ),
       contents: [
         ...formatGeminiHistory(statelessHistory),
         { role: 'user', parts: [{ text: msg }] },
       ],
-      temperature: 0.45,
+      temperature: 0.4,
+      maxTokens: isSafety ? 115 : 85,
     });
-    reply = cloudOut.reply || '';
+    reply = sanitizeCoachReply(cloudOut.reply || '', langKey);
     llmBackend = cloudOut.llmBackend || llmBackend;
+    logApiUsage(userId, 'coach_chat', cloudOut.model || getGeminiModel(), Math.max(1, Math.floor(msg.length / 2)), Math.max(1, Math.floor(reply.length / 2)), Date.now() - tLlm0);
     if (Array.isArray(cloudOut.warnings) && cloudOut.warnings.length > 0) {
       degradationWarnings.push(...cloudOut.warnings);
     }
   }
   if (!reply) {
-    reply = buildDeterministicCoachReply(langKey, coachName, orch, msg);
+    reply = sanitizeCoachReply(buildDeterministicCoachReply(langKey, coachName, orch, msg), langKey);
   }
 
   appendChatTurn(userId, 'assistant', reply, coachName);
@@ -847,6 +872,8 @@ async function handleCoachChat(req, res) {
     outputLang: langKey,
     lang: langKey,
     llmBackend,
+    textOnlyMode: Boolean(usageGuard.textOnlyMode),
+    usageGuard,
     semanticIntent: orch.semanticIntent,
     mcpPrescription: orch.mcpPrescription,
     jointFallback: orch.jointFallback,
@@ -1166,10 +1193,15 @@ export default async function handler(req, res) {
     const cloudHealth = getCloudProviderHealth();
     const payload = {
       ok: true,
+      architecture: '4-layer-streaming-dual-track',
       voiceReady: true,
       tts: 'edge-tts',
       geminiConfigured: Boolean(apiKey),
-      geminiLiveReady: Boolean(apiKey),
+      sttStreamReady: Boolean(apiKey),
+      decisionRouterReady: Boolean(apiKey),
+      monthlySoftCapEnabled: getUserMonthlyTokenSoftCap() > 0,
+      sttModel: getGeminiSttModel(),
+      decisionModel: getGeminiDecisionModel(),
       cloudProvidersConfigured: cloudHealth.configured,
       cloudCooldowns: cloudHealth.cooldowns,
       quotaGuard: getQuotaGuardSnapshot(),
@@ -1184,21 +1216,93 @@ export default async function handler(req, res) {
     return res.status(200).json(payload);
   }
 
-  if (pathname === '/api/live/token' && req.method === 'POST') {
+  if (pathname === '/api/stt/stream-token' && req.method === 'POST') {
     const auth = extractAuthenticatedUser(req);
     if (!auth || !auth.userId) {
-      return res.status(401).json({ success: false, error: 'Authentication required' });
+      return res.status(401).json({ success: false, fallbackToLocalStt: true, error: 'Authentication required' });
     }
-    const body = await readJsonBody(req);
-    const out = await createGeminiLiveEphemeralToken(body?.model || 'gemini-4-live', auth.userId);
+    const cap = checkUserMonthlySoftCap(auth.userId);
+    const out = await createSttStreamToken(auth.userId, cap.exceeded);
     return res.status(out.success ? 200 : (out.status || 503)).json(out);
   }
 
-  if (pathname === '/api/live/session-end' && req.method === 'POST') {
-    const body = await readJsonBody(req);
-    const durMin = Math.max(0, Number(body?.durationSec || 0)) / 60;
-    reconcileLiveMinutes(12.0, durMin);
-    return res.status(200).json({ success: true, quotaGuard: getQuotaGuardSnapshot() });
+  if (pathname === '/api/coach/fast-track' && req.method === 'POST') {
+    const t0 = Date.now();
+    const data = await readJsonBody(req);
+    const iso = enforceUserIsolation(req, data.userId || '');
+    if (iso.error) return res.status(iso.status).json({ success: false, error: iso.error });
+    const msg = String(data.message || '').trim();
+    if (!msg) return res.status(400).json({ success: false, error: 'Empty message' });
+    const usageGuard = checkUserMonthlySoftCap(iso.userId);
+
+    if (hasSafetyRiskKeyword(msg)) {
+      return res.status(200).json({
+        success: true,
+        matched: false,
+        safetyBypass: true,
+        reason: 'safety_keyword_detected',
+        llmCalls: 0,
+        usageGuard,
+        elapsedMs: Date.now() - t0,
+      });
+    }
+
+    const cached = lookupUserUtteranceCache(iso.userId, msg);
+    const cacheHit = Boolean(cached);
+    let cmd = cached ? { intentType: cached.intentType, toolName: cached.toolName, payload: cached.payload } : parseFastTrackCommand(msg, data?.context?.workout || {});
+    if (!cmd) {
+      return res.status(200).json({
+        success: true,
+        matched: false,
+        safetyBypass: false,
+        cacheHit: false,
+        llmCalls: 0,
+        usageGuard,
+        elapsedMs: Date.now() - t0,
+      });
+    }
+
+    const exec = executeFastTrackTool(iso.userId, cmd.toolName, cmd.payload);
+    if (!exec) {
+      return res.status(200).json({ success: true, matched: false, llmCalls: 0, usageGuard, elapsedMs: Date.now() - t0 });
+    }
+    const undoToken = registerUndoAction(iso.userId, cmd.toolName, exec.undoMeta);
+    upsertUserUtteranceCache(iso.userId, msg, cmd.intentType, cmd.toolName, cmd.payload);
+    const elapsedMs = Date.now() - t0;
+    logApiUsage(iso.userId, 'fast_track', cacheHit ? 'cache_hit' : 'deterministic_rule', 0, 0, elapsedMs);
+    return res.status(200).json({
+      success: true,
+      matched: true,
+      safetyBypass: false,
+      cacheHit,
+      hitCount: cached?.hitCount || 1,
+      intentType: cmd.intentType,
+      toolName: cmd.toolName,
+      payload: cmd.payload,
+      mcpResult: exec.mcpResult,
+      cardTitle: exec.cardTitle,
+      cardSummary: exec.cardSummary,
+      undoToken,
+      undoWindowSec: 5,
+      playChime: '/assets/audio/confirm_ding.wav',
+      llmCalls: 0,
+      usageGuard,
+      elapsedMs,
+    });
+  }
+
+  if (pathname === '/api/coach/undo' && req.method === 'POST') {
+    const data = await readJsonBody(req);
+    const iso = enforceUserIsolation(req, data.userId || '');
+    if (iso.error) return res.status(iso.status).json({ success: false, error: iso.error });
+    const out = executeUndoAction(iso.userId, data.undoToken || '');
+    return res.status(out.success ? 200 : (out.status || 400)).json(out);
+  }
+
+  if (pathname === '/api/usage/summary' && req.method === 'GET') {
+    const iso = enforceUserIsolation(req, query.get('userId') || '');
+    if (iso.error) return res.status(iso.status).json({ success: false, error: iso.error });
+    return res.status(200).json({ success: true, ...getUserUsageSummary(iso.userId) });
   }
 
   // 1. Auth & Session Lifecycle

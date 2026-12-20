@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { getUserMonthlyTokenSoftCap, hasSafetyRiskKeyword } from './gemini.js';
 import {
   listMcpResources,
   normalizeRoleForRag,
@@ -27,6 +28,9 @@ const GLOBAL_STORE = globalThis.__REPLY_ISOLATION_STORE__ || (globalThis.__REPLY
   episodicMemory: new Map(),
   telemetryLogs: new Map(),
   coachProfiles: new Map(),
+  apiUsageLogs: new Map(),
+  utteranceCache: new Map(),
+  undoRegistry: new Map(),
 });
 
 export const BIOMECHANICS_GLOBAL = {
@@ -386,7 +390,7 @@ export function buildBootstrapPayload(userId) {
   };
 }
 
-export function evaluateServerCoachOrchestration(userId, message, agentRole = 'SUPERVISOR_AGENT') {
+export function evaluateServerCoachOrchestration(userId, message, agentRole = 'SUPERVISOR_AGENT', options = {}) {
   const t = String(message || '').trim();
   const lists = getStoreLists(userId);
   const u = getOrInitUser(userId);
@@ -435,8 +439,11 @@ export function evaluateServerCoachOrchestration(userId, message, agentRole = 'S
   }
 
   // 2. Clear Wrist / Joint Pain -> Tier 2 Fallback + Permanent User-Scoped Episodic Memory
-  const isWristPain = /(?:手腕|腕|wrist)/i.test(t) && /(?:痛|刺痛|好幼|偏細|折腕|唔舒服|不舒服|hurt|pain)/i.test(t);
-  const isShoulderPain = /(?:肩|膊頭|shoulder)/i.test(t) && /(?:痛|刺痛|拉傷|唔舒服|hurt|pain)/i.test(t);
+  const decSig = (options && options.decisionSignals) || {};
+  const isWristPain = (/(?:手腕|腕|wrist)/i.test(t) && /(?:痛|刺痛|酸|痠|好幼|偏細|折腕|唔舒服|不舒服|hurt|pain|ache)/i.test(t))
+    || (Boolean(decSig.has_joint_pain) && decSig.pain_area === 'wrist');
+  const isShoulderPain = (/(?:肩|膊頭|shoulder)/i.test(t) && /(?:痛|刺痛|酸|痠|拉傷|唔舒服|不舒服|hurt|pain|ache)/i.test(t))
+    || (Boolean(decSig.has_joint_pain) && decSig.pain_area === 'shoulder');
   if (isWristPain || isShoulderPain) {
     const joint = isWristPain ? 'wrist' : 'shoulder';
     const prevExId = /啞鈴/.test(t) ? 'db_press' : 'bp';
@@ -742,6 +749,292 @@ export function recordTelemetry(userId, record) {
   };
   telemetryLogs.unshift(entry);
   return entry;
+}
+
+// ============================================================
+// Phase 1 & 2: API Usage Logs, Monthly Soft Cap, Utterance Cache & Undo
+// ============================================================
+function ensureExtraMaps() {
+  if (!GLOBAL_STORE.apiUsageLogs) GLOBAL_STORE.apiUsageLogs = new Map();
+  if (!GLOBAL_STORE.utteranceCache) GLOBAL_STORE.utteranceCache = new Map();
+  if (!GLOBAL_STORE.undoRegistry) GLOBAL_STORE.undoRegistry = new Map();
+}
+
+export function logApiUsage(userId, stage, model, inputTokens = 0, outputTokens = 0, latencyMs = 0) {
+  ensureExtraMaps();
+  const uid = String(userId || 'system');
+  const month = todayIso().slice(0, 7);
+  if (!GLOBAL_STORE.apiUsageLogs.has(uid)) GLOBAL_STORE.apiUsageLogs.set(uid, []);
+  GLOBAL_STORE.apiUsageLogs.get(uid).unshift({
+    user_id: uid,
+    usage_month: month,
+    stage: String(stage || 'unknown'),
+    model: String(model || ''),
+    input_tokens: Math.max(0, Math.floor(Number(inputTokens) || 0)),
+    output_tokens: Math.max(0, Math.floor(Number(outputTokens) || 0)),
+    latency_ms: Math.round(Math.max(0, Number(latencyMs) || 0) * 100) / 100,
+    created_at: nowIso(),
+  });
+}
+
+export function checkUserMonthlySoftCap(userId) {
+  ensureExtraMaps();
+  const uid = String(userId || 'guest');
+  const month = todayIso().slice(0, 7);
+  const softCap = getUserMonthlyTokenSoftCap();
+  const logs = (GLOBAL_STORE.apiUsageLogs.get(uid) || []).filter((l) => l.usage_month === month);
+  let inputTokens = 0;
+  let outputTokens = 0;
+  for (const l of logs) {
+    inputTokens += l.input_tokens || 0;
+    outputTokens += l.output_tokens || 0;
+  }
+  const usedTokens = inputTokens + outputTokens;
+  const exceeded = softCap > 0 && usedTokens >= softCap;
+  return { userId: uid, month, inputTokens, outputTokens, usedTokens, softCap, exceeded, textOnlyMode: exceeded };
+}
+
+export function getUserUsageSummary(userId) {
+  ensureExtraMaps();
+  const cap = checkUserMonthlySoftCap(userId);
+  const logs = (GLOBAL_STORE.apiUsageLogs.get(cap.userId) || []).filter((l) => l.usage_month === cap.month);
+  const byKey = new Map();
+  for (const l of logs) {
+    const k = `${l.stage}::${l.model}`;
+    if (!byKey.has(k)) byKey.set(k, { stage: l.stage, model: l.model, count: 0, inputTokens: 0, outputTokens: 0, totalMs: 0 });
+    const row = byKey.get(k);
+    row.count += 1;
+    row.inputTokens += l.input_tokens || 0;
+    row.outputTokens += l.output_tokens || 0;
+    row.totalMs += l.latency_ms || 0;
+  }
+  const breakdown = Array.from(byKey.values()).map((r) => ({
+    stage: r.stage,
+    model: r.model,
+    count: r.count,
+    inputTokens: r.inputTokens,
+    outputTokens: r.outputTokens,
+    avgLatencyMs: Math.round((r.totalMs / Math.max(1, r.count)) * 10) / 10,
+  }));
+  return { ...cap, breakdown };
+}
+
+const SAFE_CACHE_TOOLS = new Set(['mcp_update_workout_plan', 'mcp_log_meal', 'local_rest_timer']);
+
+export function normalizeUtteranceForCache(text) {
+  return String(text || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s，。！？、；：,.!?;:"'「」『』()（）\[\]【】~～…—\-]+/g, '')
+    .replace(/(?:呀|啊|啦|喇|囉|喔|哦|嗎|吧|呢|哈|嘅)+$/g, '');
+}
+
+export function lookupUserUtteranceCache(userId, rawText) {
+  ensureExtraMaps();
+  if (hasSafetyRiskKeyword(rawText)) return null;
+  const norm = normalizeUtteranceForCache(rawText);
+  if (!norm || norm.length < 2) return null;
+  const map = GLOBAL_STORE.utteranceCache.get(userId);
+  if (!map || !map.has(norm)) return null;
+  const entry = map.get(norm);
+  if (!SAFE_CACHE_TOOLS.has(entry.toolName)) return null;
+  entry.hitCount = (entry.hitCount || 1) + 1;
+  entry.updatedAt = nowIso();
+  return { ...entry, payload: { ...(entry.payload || {}) } };
+}
+
+export function upsertUserUtteranceCache(userId, rawText, intentType, toolName, payload) {
+  ensureExtraMaps();
+  if (hasSafetyRiskKeyword(rawText)) return false;
+  if (!SAFE_CACHE_TOOLS.has(toolName)) return false;
+  const norm = normalizeUtteranceForCache(rawText);
+  if (!norm || norm.length < 2 || norm.length > 64) return false;
+  if (!GLOBAL_STORE.utteranceCache.has(userId)) GLOBAL_STORE.utteranceCache.set(userId, new Map());
+  const map = GLOBAL_STORE.utteranceCache.get(userId);
+  const existing = map.get(norm);
+  map.set(norm, {
+    normalizedText: norm,
+    intentType: String(intentType || ''),
+    toolName,
+    payload: { ...(payload || {}) },
+    hitCount: existing ? (existing.hitCount || 1) + 1 : 1,
+    updatedAt: nowIso(),
+  });
+  return true;
+}
+
+export function registerUndoAction(userId, actionType, meta) {
+  ensureExtraMaps();
+  const now = Date.now();
+  for (const [k, v] of GLOBAL_STORE.undoRegistry.entries()) {
+    if (now - (v.createdAt || 0) > 15000) GLOBAL_STORE.undoRegistry.delete(k);
+  }
+  const token = `undo_${crypto.randomBytes(8).toString('hex')}`;
+  GLOBAL_STORE.undoRegistry.set(token, { userId: String(userId), actionType, meta: { ...(meta || {}) }, createdAt: now });
+  return token;
+}
+
+export function executeUndoAction(userId, token) {
+  ensureExtraMaps();
+  const tok = String(token || '').trim();
+  if (!tok) return { success: false, status: 400, error: 'Missing undoToken' };
+  const entry = GLOBAL_STORE.undoRegistry.get(tok);
+  GLOBAL_STORE.undoRegistry.delete(tok);
+  if (!entry) return { success: false, status: 404, error: '撤銷已逾時或不存在' };
+  if (entry.userId !== String(userId)) return { success: false, status: 403, error: '無權撤銷其他用戶的紀錄' };
+  if (Date.now() - (entry.createdAt || 0) > 15000) return { success: false, status: 410, error: '已超過撤銷有效時間' };
+
+  const lists = getStoreLists(userId);
+  if (entry.actionType === 'mcp_log_meal') {
+    const idx = lists.dietLogs.findIndex((m) => m.id === entry.meta.recordId);
+    if (idx >= 0) lists.dietLogs.splice(idx, 1);
+    return { success: true, undone: true, actionType: entry.actionType, message: '已撤銷剛剛記錄的飲食 ✓' };
+  }
+  if (entry.actionType === 'mcp_update_workout_plan') {
+    const idx = lists.workoutLogs.findIndex((w) => w.id === entry.meta.recordId);
+    if (idx >= 0) lists.workoutLogs.splice(idx, 1);
+    return { success: true, undone: true, actionType: entry.actionType, message: '已撤銷剛剛的訓練紀錄 ✓' };
+  }
+  if (entry.actionType === 'local_rest_timer') {
+    return { success: true, undone: true, actionType: entry.actionType, message: '已取消剛剛啟動的計時器 ✓' };
+  }
+  return { success: false, status: 400, error: `Unsupported undo action: ${entry.actionType}` };
+}
+
+export function parseFastTrackCommand(text, workoutCtx = {}) {
+  const t = String(text || '').trim();
+  if (!t || hasSafetyRiskKeyword(t)) return null;
+
+  if (/(?:計時|倒數|休息|timer|rest)/i.test(t) && !/(?:一天|一整天|唔練|不練|不去|唔去)/.test(t)) {
+    const secM = t.match(/(\d+)\s*(?:秒|s|sec|seconds?)/i);
+    const minM = t.match(/(\d+(?:\.\d+)?)\s*(?:分鐘?|m|min|minutes?)/i);
+    if (secM) return { intentType: 'start_timer', toolName: 'local_rest_timer', payload: { seconds: Math.max(15, Math.min(600, Number(secM[1]))) } };
+    if (minM) return { intentType: 'start_timer', toolName: 'local_rest_timer', payload: { seconds: Math.max(15, Math.min(600, Math.round(Number(minM[1]) * 60))) } };
+    if (/^(?:開始計時|休息計時|幫我計時|計時|start\s*timer)$/i.test(t)) return { intentType: 'start_timer', toolName: 'local_rest_timer', payload: { seconds: 90 } };
+  }
+
+  if (/(?:嗎|呢|可以|行不行|好不好|夠不夠|夠唔夠|\?|？)/.test(t)) return null;
+
+  if (/(?:記低|記錄|記下|記帳|補登|剛吃|剛喝|剛剛吃|剛剛喝|吃了|喝了|食咗|飲咗|log\s*(?:my|a)?)/i.test(t)) {
+    const protM = t.match(/(\d+(?:\.\d+)?)\s*(?:g|克)\s*蛋白|蛋白(?:質)?\s*(\d+(?:\.\d+)?)\s*(?:g|克)?/i);
+    const calM = t.match(/(\d{2,4})\s*(?:kcal|大卡|卡)/i);
+    if (/(?:protein\s*shake|蛋白粉|乳清|奶昔|shake)/i.test(t)) {
+      const protein = protM ? Number(protM[1] || protM[2]) : 25;
+      const calories = calM ? Number(calM[1]) : 120;
+      return { intentType: 'log_food', toolName: 'mcp_log_meal', payload: { mealName: 'Protein Shake (乳清蛋白)', calories, protein, carbs: 3, fat: 1 } };
+    }
+    if (/(?:雞胸|chicken\s*breast)/i.test(t)) {
+      const protein = protM ? Number(protM[1] || protM[2]) : 32;
+      const calories = calM ? Number(calM[1]) : 190;
+      return { intentType: 'log_food', toolName: 'mcp_log_meal', payload: { mealName: '雞胸肉', calories, protein, carbs: 2, fat: 4 } };
+    }
+    if (calM || protM) {
+      const protein = protM ? Number(protM[1] || protM[2]) : Math.round(Number(calM[1]) * 0.08);
+      const calories = calM ? Number(calM[1]) : Math.round(protein * 6);
+      return { intentType: 'log_food', toolName: 'mcp_log_meal', payload: { mealName: '飲食紀錄餐點', calories, protein, carbs: 20, fat: 8 } };
+    }
+  }
+
+  const wM = t.match(/(\d+(?:\.\d+)?)\s*(?:kg|公斤)/i);
+  const sM = t.match(/(\d+)\s*(?:組|sets?)/i);
+  if ((wM || sM) && /(?:改|調|降|減|加|設|drop|set|record|記|推|蹲|拉|划船|臥推)/i.test(t)) {
+    let exId = workoutCtx?.exerciseId || 'bp';
+    if (/滑輪下拉|lat\s*pulldown/i.test(t)) exId = 'lat_pulldown';
+    else if (/器械推胸|chest\s*machine/i.test(t)) exId = 'chest_machine';
+    else if (/啞鈴臥推|db\s*press/i.test(t)) exId = 'db_press';
+    else if (/深蹲|squat/i.test(t)) exId = 'sq';
+    else if (/腿推|leg\s*press/i.test(t)) exId = 'leg_press';
+    else if (/划船|row/i.test(t)) exId = 'seated_row';
+    return {
+      intentType: 'log_workout',
+      toolName: 'mcp_update_workout_plan',
+      payload: {
+        exerciseId: exId,
+        weightKg: wM ? Number(wM[1]) : Number(workoutCtx?.weight || 50),
+        sets: sM ? Number(sM[1]) : Number(workoutCtx?.sets || 4),
+        routineName: String(workoutCtx?.routineName || '快軌訓練紀錄'),
+        status: 'active',
+      },
+    };
+  }
+  return null;
+}
+
+export function executeFastTrackTool(userId, toolName, payload) {
+  const lists = getStoreLists(userId);
+  if (toolName === 'local_rest_timer') {
+    const secs = Number(payload.seconds || 90);
+    return {
+      mcpResult: { success: true, seconds: secs, message: `已啟動 ${secs} 秒休息計時 ✓` },
+      cardTitle: '休息計時已啟動',
+      cardSummary: `倒數 ${secs} 秒`,
+      undoMeta: { seconds: secs },
+    };
+  }
+  if (toolName === 'mcp_log_meal') {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    const entry = {
+      id,
+      user_id: userId,
+      record_date: todayIso(),
+      meal_name: String(payload.mealName || '營養補給'),
+      calories: Math.round(Number(payload.calories || 0)),
+      protein: Math.round(Number(payload.protein || 0)),
+      carbs: Math.round(Number(payload.carbs || 0)),
+      fat: Math.round(Number(payload.fat || 0)),
+      created_at: nowIso(),
+    };
+    lists.dietLogs.unshift(entry);
+    return {
+      mcpResult: {
+        success: true,
+        dbUpdated: true,
+        recordId: id,
+        mealName: entry.meal_name,
+        calories: entry.calories,
+        protein: entry.protein,
+        message: `已紀錄飲食【${entry.meal_name}】（蛋白質 ${entry.protein}g · ${entry.calories} kcal）✓`,
+      },
+      cardTitle: '飲食已快速入庫',
+      cardSummary: `${entry.meal_name} · ${entry.protein}g 蛋白 · ${entry.calories} kcal`,
+      undoMeta: { recordId: id },
+    };
+  }
+  if (toolName === 'mcp_update_workout_plan') {
+    const meta = BIOMECHANICS_GLOBAL.exercises[payload.exerciseId] || BIOMECHANICS_GLOBAL.exercises.bp;
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    const entry = {
+      id,
+      user_id: userId,
+      record_date: todayIso(),
+      routine_name: String(payload.routineName || '快軌訓練紀錄'),
+      exercise_id: meta.id,
+      exercise_name: meta.name,
+      weight_kg: Number(payload.weightKg || 50),
+      sets: Number(payload.sets || 4),
+      reps_min: 8,
+      reps_max: 12,
+      status: 'active',
+      updated_at: nowIso(),
+    };
+    lists.workoutLogs.unshift(entry);
+    return {
+      mcpResult: {
+        success: true,
+        dbUpdated: true,
+        recordId: id,
+        exerciseId: meta.id,
+        exerciseName: meta.name,
+        weightKg: entry.weight_kg,
+        sets: entry.sets,
+        message: `已更新訓練課表【${meta.name}】為 ${entry.weight_kg}kg × ${entry.sets} 組 ✓`,
+      },
+      cardTitle: '課表已快速更新',
+      cardSummary: `${meta.name} · ${entry.weight_kg}kg × ${entry.sets} 組`,
+      undoMeta: { recordId: id },
+    };
+  }
+  return null;
 }
 
 export { GLOBAL_STORE };

@@ -916,6 +916,9 @@ class HoldOnMCPServer:
         return {
             "success": True,
             "dbUpdated": bool(saved),
+            "recordId": saved.get("id") if isinstance(saved, dict) else None,
+            "wasInsert": saved.get("wasInsert") if isinstance(saved, dict) else True,
+            "previousSnapshot": saved.get("previousSnapshot") if isinstance(saved, dict) else None,
             "userId": uid,
             "exerciseId": meta["id"],
             "exerciseName": meta["name"],
@@ -950,6 +953,8 @@ class HoldOnMCPServer:
         return {
             "success": True,
             "dbUpdated": bool(saved),
+            "recordId": saved.get("id") if isinstance(saved, dict) else None,
+            "dietLogId": saved.get("dietLogId") if isinstance(saved, dict) else None,
             "userId": uid,
             "dateStr": date_str,
             "mealName": meal_name,
@@ -1001,7 +1006,7 @@ class HoldOnMCPServer:
                         "tools": {"listChanged": True},
                         "resources": {"subscribe": False, "listChanged": True},
                     },
-                    "serverInfo": {"name": "reply-mcp", "version": "1.2.0"},
+                    "serverInfo": {"name": "holdon-coach-mcp", "version": "1.2.0"},
                     "agentRole": role,
                 }
                 return None if req_id is None else jsonrpc_result(req_id, res)
@@ -1206,7 +1211,7 @@ def extract_joint_and_pain(text: str) -> tuple:
         pain_level = 2.0
     elif re.search(r"怪怪地|怪怪的|卡卡", t, re.I):
         pain_level = 3.0
-    elif joint_name and re.search(r"會痛|就痛|容易痛|好易痛|手腕痛|肩痛|膝痛|腰痛|肘痛|(?:做|推|拉|練|蹲).{0,14}(?:痛|唔舒服|不適)|(?:幼|細).{0,16}(?:痛|唔舒服|不適)", t, re.I):
+    elif joint_name and re.search(r"會痛|就痛|容易痛|好易痛|手腕痛|肩痛|膝痛|腰痛|肘痛|酸|痠|唔舒服|不舒服|(?:做|推|拉|練|蹲).{0,14}(?:痛|唔舒服|不適)|(?:幼|細).{0,16}(?:痛|唔舒服|不適)", t, re.I):
         pain_level = 5.0
     return joint_name, pain_level
 
@@ -1219,7 +1224,7 @@ def check_diagnostic_ambiguity(text: str, in_workout: bool = False) -> dict | No
     if re.search(r"不去|不練|唔去|唔練|算了|算啦|休息一天|休一天|先休|唔操", t):
         return None
     joint_name, pain_level = extract_joint_and_pain(t)
-    mentions_pain = bool(re.search(r"痛|刺痛|拉傷|劇痛|受傷|拉親|hurt|pain", t, re.I))
+    mentions_pain = bool(re.search(r"痛|刺痛|拉傷|劇痛|受傷|拉親|酸|痠|hurt|pain|ache", t, re.I))
     if mentions_pain and joint_name and pain_level is not None:
         return None  # Clear joint pain -> proceed directly to Two-Tier Fallback
 
@@ -1232,7 +1237,7 @@ def check_diagnostic_ambiguity(text: str, in_workout: bool = False) -> dict | No
         }
 
     mentions_vague_state = bool(re.search(
-        r"好唔妥|唔妥|冇乜力|冇力|沒力|沒精神|冇精神|唔太舒服|不太舒服|狀態好差|怪怪地|怪怪的|好眼瞓|feel off|no energy|so tired",
+        r"好唔妥|唔妥|冇乜力|冇力|沒力|沒精神|冇精神|唔太舒服|不太舒服|唔舒服|不舒服|頭暈|好暈|暈|狀態好差|怪怪地|怪怪的|好眼瞓|feel off|no energy|so tired|dizzy",
         t, re.I
     ))
     has_specific_cause_or_action = bool(re.search(
@@ -1281,7 +1286,10 @@ def parse_explicit_meal_log(text: str) -> dict | None:
     t = str(text or "").strip()
     if not t:
         return None
-    has_log_cue = bool(re.search(r"記低|記錄|記下|記帳|補登|log\s*(?:my|a)?", t, re.I))
+    # Skip questions / hypotheticals
+    if re.search(r"嗎|呢|可以|行不行|好不好|夠不夠|夠唔夠|\?|？", t):
+        return None
+    has_log_cue = bool(re.search(r"記低|記錄|記下|記帳|補登|剛吃|剛喝|剛剛吃|剛剛喝|吃了|喝了|食咗|飲咗|log\s*(?:my|a)?", t, re.I))
     if not has_log_cue:
         return None
     # Known common fitness drinks / meals with realistic deterministic defaults if exact grams not spoken
@@ -1422,9 +1430,18 @@ async def orchestrate_with_mcp_async(
         }
 
     # Phase 0B: Detect Clear Joint Pain, Compound Workout Mutation & Meal Log
+    dec_sig = sem.get("decisionSignals") if isinstance(sem.get("decisionSignals"), dict) else {}
     joint_name, pain_level = extract_joint_and_pain(user_message)
+    if not joint_name and dec_sig.get("has_joint_pain"):
+        area_map = {"wrist": "wrist", "shoulder": "shoulder", "elbow": "elbow", "lower_back": "lowerBack", "knee": "knee"}
+        mapped_area = area_map.get(str(dec_sig.get("pain_area") or "").lower(), "")
+        if mapped_area:
+            joint_name = mapped_area
+    if joint_name and pain_level is None and dec_sig.get("has_joint_pain"):
+        pain_level = 4
     has_clear_joint_pain = bool(
-        joint_name and pain_level is not None and re.search(r"痛|刺痛|拉傷|劇痛|唔舒服|不舒服|做唔到|緊繃|hurt|pain", user_message or "", re.I)
+        (joint_name and pain_level is not None and re.search(r"痛|刺痛|拉傷|扭傷|劇痛|唔舒服|不舒服|做唔到|緊繃|酸|痠|hurt|pain|ache", user_message or "", re.I))
+        or (dec_sig.get("has_joint_pain") and joint_name)
     )
     explicit_workout_mut = parse_explicit_workout_mutation(user_message, workout_ctx, saved_routines)
     explicit_meal_log = parse_explicit_meal_log(user_message)
@@ -1434,24 +1451,30 @@ async def orchestrate_with_mcp_async(
 
     req_rx = (
         (bool(sem.get("requires_prescription", False)) and intent_name in ("CREATE_WORKOUT", "MODIFY_ACTIVE_WORKOUT"))
+        or bool(dec_sig.get("needs_mcp_calculation", False))
         or has_clear_joint_pain
         or (explicit_workout_mut is not None)
     )
 
     is_heavy_pr_req = bool(re.search(r"PR|大重量|衝重|破紀錄|加磅|加重|極限|1RM", user_message or "", re.I))
     has_low_protein = prot_target > 0 and (prot_consumed / prot_target) < 0.60
-    has_sleep_deficit = isinstance(rec_today.get("sleepHours"), (int, float)) and float(rec_today["sleepHours"]) < 6.0
+    has_sleep_deficit = (
+        (isinstance(rec_today.get("sleepHours"), (int, float)) and float(rec_today["sleepHours"]) < 6.0)
+        or bool(dec_sig.get("has_fatigue_signal", False))
+    )
 
     include_recovery = (
         intent_name in ("SKIP_OR_REST", "CREATE_WORKOUT", "MODIFY_ACTIVE_WORKOUT")
         or norm_role == "RECOVERY_AGENT"
         or has_clear_joint_pain
         or has_sleep_deficit
+        or bool(dec_sig.get("has_fatigue_signal", False))
     )
     include_diet = (
         (intent_name == "LOG_MEAL")
         or (norm_role == "DIET_AGENT")
         or (explicit_meal_log is not None)
+        or bool(dec_sig.get("has_low_appetite", False))
         or (req_rx and (has_low_protein or is_heavy_pr_req or (db_nut and db_nut.get("mealCount", 0) > 0)))
     )
     include_training = req_rx and norm_role in ("SUPERVISOR_AGENT", "TRAINING_AGENT")

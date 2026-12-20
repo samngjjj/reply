@@ -9,15 +9,25 @@
       "includeFiles": "data/rag_knowledge/**"
     }
   },
+  "headers": [
+    {
+      "source": "/assets/audio/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=604800, immutable" }
+      ]
+    }
+  ],
   "rewrites": [
     { "source": "/mcp", "destination": "/api/gateway" },
     { "source": "/api/auth/(.*)", "destination": "/api/gateway" },
     { "source": "/api/admin/(.*)", "destination": "/api/gateway" },
     { "source": "/api/stt", "destination": "/api/gateway" },
     { "source": "/api/stt/(.*)", "destination": "/api/gateway" },
-    { "source": "/api/live/(.*)", "destination": "/api/gateway" },
     { "source": "/api/coach/route", "destination": "/api/gateway" },
     { "source": "/api/coach/chat", "destination": "/api/gateway" },
+    { "source": "/api/coach/fast-track", "destination": "/api/gateway" },
+    { "source": "/api/coach/undo", "destination": "/api/gateway" },
+    { "source": "/api/usage/(.*)", "destination": "/api/gateway" },
     { "source": "/api/vision/(.*)", "destination": "/api/gateway" },
     { "source": "/api/nutrition/(.*)", "destination": "/api/gateway" },
     { "source": "/api/health", "destination": "/api/gateway" },

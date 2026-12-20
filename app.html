@@ -10317,20 +10317,7 @@
               <span style="font-size:0.7rem; color:#60a5fa; font-weight:700;">自動（粵／國／英）</span>
             </div>
 
-            <!-- STT Engine Mode Picker -->
-            <label class="form-label" style="margin-bottom:6px; margin-top:12px;">語音辨識引擎</label>
-            <div class="settings-segmented-group">
-              <button type="button" class="settings-segment-btn" id="stt-mode-btn-auto" onclick="HoldOnVoiceEngine.setSttMode('auto')">
-                <span>自動雙引擎</span>
-              </button>
-              <button type="button" class="settings-segment-btn" id="stt-mode-btn-whisper" onclick="HoldOnVoiceEngine.setSttMode('whisper')">
-                <span>AI 伺服器聽寫</span>
-              </button>
-              <button type="button" class="settings-segment-btn" id="stt-mode-btn-webspeech" onclick="HoldOnVoiceEngine.setSttMode('webspeech')">
-                <span>瀏覽器即時</span>
-              </button>
-            </div>
-            <div style="font-size:0.7rem; color:var(--text-muted); margin-top:4px;">AI 伺服器支援自動偵測廣東話、普通話及英文混合語音</div>
+            <!-- STT Engine Mode Picker intentionally removed: all models are locked in backend .env -->
 
             <!-- Coach Voice Selection -->
             <label class="form-label" style="margin-top:14px; margin-bottom:6px;">教練聲線</label>
@@ -15602,9 +15589,6 @@ function performHardStateReset(prevUid = null) {
     try { if (typeof HoldOnVoiceEngine.setHandsFreeMode === 'function') HoldOnVoiceEngine.setHandsFreeMode(false); } catch (e) {}
     try { if (typeof HoldOnVoiceEngine.stopAudioCapture === 'function') HoldOnVoiceEngine.stopAudioCapture(false); } catch (e) {}
     try { if (typeof HoldOnVoiceEngine.stopSpeaking === 'function') HoldOnVoiceEngine.stopSpeaking(); } catch (e) {}
-  }
-  if (typeof HoldOnGeminiLiveEngine !== 'undefined' && typeof HoldOnGeminiLiveEngine.stop === 'function') {
-    try { HoldOnGeminiLiveEngine.stop('logout'); } catch (e) {}
   }
   if (typeof FloatingAIOrb !== 'undefined' && typeof FloatingAIOrb.resetOrbPositionAndState === 'function') {
     FloatingAIOrb.resetOrbPositionAndState();
@@ -23350,8 +23334,8 @@ const HoldOnVoiceEngine = {
     const endBtn = hud.querySelector('.live-call-end-btn');
     if (endBtn) endBtn.innerText = isEn ? 'End' : '掛斷';
     let durPrefix = '';
-    if (typeof HoldOnGeminiLiveEngine !== 'undefined' && HoldOnGeminiLiveEngine.isActive && HoldOnGeminiLiveEngine._startedAt > 0) {
-      const sec = Math.max(0, Math.floor((Date.now() - HoldOnGeminiLiveEngine._startedAt) / 1000));
+    if (this._handsFreeStartedAt > 0) {
+      const sec = Math.max(0, Math.floor((Date.now() - this._handsFreeStartedAt) / 1000));
       const mm = String(Math.floor(sec / 60)).padStart(2, '0');
       const ss = String(sec % 60).padStart(2, '0');
       durPrefix = `${mm}:${ss} · `;
@@ -23376,15 +23360,9 @@ const HoldOnVoiceEngine = {
       clearTimeout(this._liveCallResumeTimer);
       this._liveCallResumeTimer = null;
     }
-    if (typeof HoldOnGeminiLiveEngine !== 'undefined' && (HoldOnGeminiLiveEngine.isActive || HoldOnGeminiLiveEngine.isConnecting)) {
-      return;
-    }
     if (!this.handsFreeMode || this._recognitionManualStop) return;
     this._liveCallResumeTimer = setTimeout(() => {
       this._liveCallResumeTimer = null;
-      if (typeof HoldOnGeminiLiveEngine !== 'undefined' && (HoldOnGeminiLiveEngine.isActive || HoldOnGeminiLiveEngine.isConnecting)) {
-        return;
-      }
       const busy = (typeof HoldOnAiCoach !== 'undefined' && HoldOnAiCoach.isProcessing);
       if (this.handsFreeMode && !this._recognitionManualStop && !this.isSpeaking && !this.isListening && !this._isCapturingAudio && !this._holdAwaitingMic && !busy) {
         this.startListening();
@@ -23394,15 +23372,16 @@ const HoldOnVoiceEngine = {
 
   async setHandsFreeMode(enabled) {
     const next = !!enabled;
-    const hfSeq = ++this._handsFreeSeq;
+    this._handsFreeSeq = (this._handsFreeSeq || 0) + 1;
     if (this._liveCallResumeTimer) {
       clearTimeout(this._liveCallResumeTimer);
       this._liveCallResumeTimer = null;
     }
     this.handsFreeMode = next;
     if (this.handsFreeMode) {
+      this._handsFreeStartedAt = Date.now();
       this.unlockAudioSync();
-      this._recognitionManualStop = true;
+      this._recognitionManualStop = false;
       if (this.isSpeaking) this.stopSpeaking();
       if (this._isCapturingAudio || this._holdAwaitingMic) {
         try { this.stopAudioCapture(false); } catch (e) {}
@@ -23413,30 +23392,11 @@ const HoldOnVoiceEngine = {
       this.isListening = false;
       this._stopMeterLoop();
       this.updateHandsFreeUI();
-      const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
-      this.updateLiveCallHud('transcribing', isEn ? '🎙️ Connecting Gemini Live coach…' : '🎙️ 正在連線 Gemini Live 語音教練…');
-      if (typeof FloatingAIOrb !== 'undefined') {
-        FloatingAIOrb.setState('SINGLE_THINKING', { text: isEn ? 'Connecting Live...' : '連線語音教練中...' });
-      }
-      const liveOk = (typeof HoldOnGeminiLiveEngine !== 'undefined')
-        ? await HoldOnGeminiLiveEngine.start()
-        : false;
-      if (hfSeq !== this._handsFreeSeq || !this.handsFreeMode) {
-        if (liveOk && typeof HoldOnGeminiLiveEngine !== 'undefined') {
-          HoldOnGeminiLiveEngine.stop('stale_hf');
-        }
-        return;
-      }
-      if (liveOk) return;
-      this._recognitionManualStop = false;
-      this.updateHandsFreeUI();
       this.updateLiveCallHud('listening');
       this.startListening();
     } else {
+      this._handsFreeStartedAt = 0;
       this._recognitionManualStop = true;
-      if (typeof HoldOnGeminiLiveEngine !== 'undefined' && (HoldOnGeminiLiveEngine.isActive || HoldOnGeminiLiveEngine.isConnecting)) {
-        HoldOnGeminiLiveEngine.stop('user');
-      }
       this.stopSpeaking();
       this.stopListening(false);
       this.updateHandsFreeUI();
@@ -23551,14 +23511,259 @@ const HoldOnVoiceEngine = {
   unlockAudioSync() {
     try {
       const ctx = this._ensurePlaybackAudioCtx();
-      if (ctx && ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
-      if (typeof HoldOnGeminiLiveEngine !== 'undefined' && typeof HoldOnGeminiLiveEngine.unlockPlaybackSync === 'function') {
-        HoldOnGeminiLiveEngine.unlockPlaybackSync();
+      if (ctx) {
+        if (ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+        // iOS / Safari unlock: play a 1-sample silent buffer synchronously inside user gesture
+        try {
+          const silentBuf = ctx.createBuffer(1, 1, 22050);
+          const src = ctx.createBufferSource();
+          src.buffer = silentBuf;
+          src.connect(ctx.destination);
+          src.start(0);
+        } catch (e) {}
       }
       this.audioUnlocked = true;
+      this.preloadFastAudioAssets();
     } catch (e) {}
+  },
+
+  preloadFastAudioAssets() {
+    if (!this._decodedAudioCache) this._decodedAudioCache = {};
+    const apiBase = (typeof HoldOnMemoryEngine !== 'undefined') ? HoldOnMemoryEngine.getApiBase() : ((window.location && /^https?:$/i.test(window.location.protocol)) ? '' : 'http://localhost:3000');
+    const mapped = this.getMappedQwenVoice();
+    const urls = [
+      '/assets/audio/confirm_ding.wav',
+      `/assets/audio/filler_${mapped.id}_1.mp3`,
+      `/assets/audio/filler_${mapped.id}_2.mp3`
+    ];
+    urls.forEach((rel) => {
+      if (this._decodedAudioCache[rel] || this._decodedAudioCache[rel] === 'loading') return;
+      const ctx = this._ensurePlaybackAudioCtx();
+      if (!ctx) return;
+      this._decodedAudioCache[rel] = 'loading';
+      fetch(`${apiBase}${rel}`)
+        .then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('HTTP ' + r.status)))
+        .then(buf => ctx.decodeAudioData(buf))
+        .then(audioBuf => { this._decodedAudioCache[rel] = audioBuf; })
+        .catch(() => { delete this._decodedAudioCache[rel]; });
+    });
+  },
+
+  playConfirmChime() {
+    if (!this.soundEffectsEnabled) return;
+    try {
+      const ctx = this._ensurePlaybackAudioCtx();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const rel = '/assets/audio/confirm_ding.wav';
+      const cached = this._decodedAudioCache && this._decodedAudioCache[rel];
+      if (cached && cached !== 'loading') {
+        const src = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        gain.gain.value = Math.min(1, Math.max(0.1, this.voiceVolume));
+        src.buffer = cached;
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        src.start(0);
+        return;
+      }
+      const apiBase = (typeof HoldOnMemoryEngine !== 'undefined') ? HoldOnMemoryEngine.getApiBase() : ((window.location && /^https?:$/i.test(window.location.protocol)) ? '' : 'http://localhost:3000');
+      const a = new Audio(`${apiBase}${rel}`);
+      a.volume = Math.min(1, Math.max(0.1, this.voiceVolume));
+      a.play().catch(() => {});
+    } catch (e) {}
+  },
+
+  playCoachFiller() {
+    if (this.voiceMuted || this.textOnlyMode) return;
+    try {
+      const ctx = this._ensurePlaybackAudioCtx();
+      if (!ctx || ctx.state !== 'running') return;
+      const mapped = this.getMappedQwenVoice();
+      const idx = Math.random() < 0.5 ? 1 : 2;
+      const rel = `/assets/audio/filler_${mapped.id}_${idx}.mp3`;
+      const playBuf = (audioBuf) => {
+        if (!this._ttsActiveSources) this._ttsActiveSources = [];
+        if (this._ttsStreamHasFirstChunk) return;
+        const src = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        gain.gain.value = Math.min(1, Math.max(0.15, this.voiceVolume * 0.9));
+        src.buffer = audioBuf;
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        this._fillerSource = src;
+        this._ttsActiveSources.push(src);
+        src.onended = () => {
+          if (this._fillerSource === src) this._fillerSource = null;
+          this._ttsActiveSources = (this._ttsActiveSources || []).filter(s => s !== src);
+        };
+        src.start(0);
+      };
+      const cached = this._decodedAudioCache && this._decodedAudioCache[rel];
+      if (cached && cached !== 'loading') {
+        playBuf(cached);
+        return;
+      }
+      const apiBase = (typeof HoldOnMemoryEngine !== 'undefined') ? HoldOnMemoryEngine.getApiBase() : ((window.location && /^https?:$/i.test(window.location.protocol)) ? '' : 'http://localhost:3000');
+      fetch(`${apiBase}${rel}`)
+        .then(r => r.ok ? r.arrayBuffer() : null)
+        .then(buf => buf ? ctx.decodeAudioData(buf) : null)
+        .then(audioBuf => {
+          if (!audioBuf) return;
+          if (!this._decodedAudioCache) this._decodedAudioCache = {};
+          this._decodedAudioCache[rel] = audioBuf;
+          playBuf(audioBuf);
+        })
+        .catch(() => {});
+    } catch (e) {}
+  },
+
+  beginStreamSpeech(langOverride = null) {
+    this.stopSpeaking();
+    const mySeq = this._speakSeq;
+    this._ttsStreamSeq = mySeq;
+    this._ttsStreamLang = langOverride ? this.normalizeLang(langOverride) : null;
+    this._ttsTextBuf = '';
+    this._ttsChunkIndex = 0;
+    this._ttsNextPlayIdx = 0;
+    this._ttsReadyChunks = {};
+    this._ttsStreamEnded = false;
+    this._ttsStreamHasFirstChunk = false;
+    this._ttsActiveSources = [];
+    this._ttsAbortControllers = [];
+    this._ttsNextPlayTime = 0;
+    this._ttsAllText = '';
+    this.isSpeaking = !this.voiceMuted && !this.textOnlyMode;
+    return mySeq;
+  },
+
+  enqueueStreamToken(token, seq = null) {
+    const activeSeq = seq !== null ? seq : this._ttsStreamSeq;
+    if (!token || activeSeq !== this._speakSeq || this.voiceMuted || this.textOnlyMode) return;
+    this._ttsAllText += token;
+    this._ttsTextBuf += token;
+    const splitRe = /^([\s\S]*?[，。！？；\n,.!?;])([\s\S]*)$/;
+    let m;
+    while ((m = this._ttsTextBuf.match(splitRe))) {
+      const clause = this.cleanTextForSpeech(m[1]);
+      if (clause.length >= (this._ttsChunkIndex === 0 ? 3 : 5)) {
+        this._ttsTextBuf = m[2];
+        const idx = this._ttsChunkIndex++;
+        this._fetchAndScheduleTtsClause(clause, activeSeq, idx);
+      } else {
+        break;
+      }
+    }
+  },
+
+  flushStreamSpeech(fallbackText = '', seq = null) {
+    const activeSeq = seq !== null ? seq : this._ttsStreamSeq;
+    if (activeSeq !== this._speakSeq) return;
+    if (this.voiceMuted || this.textOnlyMode) {
+      this.isSpeaking = false;
+      HoldOnAiCoach.updateVoiceUI('idle');
+      return;
+    }
+    const rem = this.cleanTextForSpeech(this._ttsTextBuf || '');
+    this._ttsTextBuf = '';
+    if (rem.length >= 1) {
+      const idx = this._ttsChunkIndex++;
+      this._fetchAndScheduleTtsClause(rem, activeSeq, idx);
+    } else if (this._ttsChunkIndex === 0 && fallbackText) {
+      const cleanFb = this.cleanTextForSpeech(fallbackText);
+      if (cleanFb) {
+        const idx = this._ttsChunkIndex++;
+        this._fetchAndScheduleTtsClause(cleanFb, activeSeq, idx);
+      }
+    }
+    this._ttsStreamEnded = true;
+    this._drainTtsQueue(activeSeq);
+  },
+
+  _fetchAndScheduleTtsClause(clauseText, seq, idx) {
+    const mapped = this.getMappedQwenVoice(this._ttsStreamLang);
+    const rate = this.speechRate || '1.0';
+    const apiBase = (typeof HoldOnMemoryEngine !== 'undefined') ? HoldOnMemoryEngine.getApiBase() : ((window.location && /^https?:$/i.test(window.location.protocol)) ? '' : 'http://localhost:3000');
+    const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    if (ctrl) {
+      if (!this._ttsAbortControllers) this._ttsAbortControllers = [];
+      this._ttsAbortControllers.push(ctrl);
+    }
+    const url = `${apiBase}/api/tts?text=${encodeURIComponent(clauseText)}&gender=${mapped.gender}&lang=${encodeURIComponent(mapped.lang)}&qwenVoice=${encodeURIComponent(mapped.id)}&rate=${encodeURIComponent(rate)}`;
+    fetch(url, ctrl ? { signal: ctrl.signal } : {})
+      .then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('TTS HTTP ' + r.status)))
+      .then(async (arrBuf) => {
+        if (seq !== this._speakSeq) return;
+        const ctx = this._ensurePlaybackAudioCtx();
+        if (!ctx) throw new Error('AudioContext unavailable');
+        if (ctx.state === 'suspended') {
+          try { await ctx.resume(); } catch (e) {}
+        }
+        const audioBuf = await ctx.decodeAudioData(arrBuf);
+        if (seq !== this._speakSeq) return;
+        this._ttsReadyChunks[idx] = { audioBuf, text: clauseText };
+        this._drainTtsQueue(seq);
+      })
+      .catch(() => {
+        if (seq !== this._speakSeq) return;
+        this._ttsReadyChunks[idx] = { skip: true };
+        this._drainTtsQueue(seq);
+      });
+  },
+
+  _drainTtsQueue(seq) {
+    if (seq !== this._speakSeq) return;
+    const ctx = this._ensurePlaybackAudioCtx();
+    while (this._ttsReadyChunks && Object.prototype.hasOwnProperty.call(this._ttsReadyChunks, this._ttsNextPlayIdx)) {
+      const item = this._ttsReadyChunks[this._ttsNextPlayIdx];
+      delete this._ttsReadyChunks[this._ttsNextPlayIdx];
+      this._ttsNextPlayIdx++;
+      if (!item || item.skip || !item.audioBuf || !ctx) continue;
+
+      // Stop filler audio seamlessly as soon as the first real TTS sentence starts
+      if (!this._ttsStreamHasFirstChunk) {
+        this._ttsStreamHasFirstChunk = true;
+        if (this._fillerSource) {
+          try { this._fillerSource.stop(); } catch (e) {}
+          this._fillerSource = null;
+        }
+        const nowTs = Date.now();
+        if (typeof useVoiceOrbStore !== 'undefined') useVoiceOrbStore.getState().markFirstAudio(nowTs);
+        if (typeof useCoachStore !== 'undefined') useCoachStore.getState().markFirstResponse(nowTs, 'ttfa');
+        HoldOnAiCoach.updateVoiceUI('speaking', { subtitle: item.text.slice(0, 26), persona: this.getMappedQwenVoice(this._ttsStreamLang) });
+      }
+
+      const src = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      gain.gain.value = Math.min(1, Math.max(0, this.voiceVolume));
+      src.buffer = item.audioBuf;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      const startAt = Math.max(ctx.currentTime + 0.01, this._ttsNextPlayTime || 0);
+      this._ttsNextPlayTime = startAt + item.audioBuf.duration;
+      this._ttsActiveSources.push(src);
+      src.onended = () => {
+        this._ttsActiveSources = (this._ttsActiveSources || []).filter(s => s !== src);
+        if (seq === this._speakSeq && this._ttsStreamEnded && this._ttsNextPlayIdx >= this._ttsChunkIndex && this._ttsActiveSources.length === 0) {
+          this.isSpeaking = false;
+          HoldOnAiCoach.updateVoiceUI('idle');
+          if (this.handsFreeMode && !this._recognitionManualStop) {
+            this._resumeLiveCallIfNeeded(260);
+          }
+        }
+      };
+      try { src.start(startAt); } catch (e) {}
+    }
+
+    if (this._ttsStreamEnded && this._ttsNextPlayIdx >= this._ttsChunkIndex && (!this._ttsActiveSources || this._ttsActiveSources.length === 0)) {
+      this.isSpeaking = false;
+      HoldOnAiCoach.updateVoiceUI('idle');
+      if (this.handsFreeMode && !this._recognitionManualStop) {
+        this._resumeLiveCallIfNeeded(260);
+      }
+    }
   },
 
   bindAudioUnlock() {
@@ -23668,14 +23873,6 @@ const HoldOnVoiceEngine = {
     if (sttYue) sttYue.classList.toggle('active', normStt === 'zh-HK');
     if (sttZh) sttZh.classList.toggle('active', normStt === 'cmn-Hant-TW');
     if (sttEn) sttEn.classList.toggle('active', normStt === 'en-US');
-
-    const modeAuto = document.getElementById('stt-mode-btn-auto');
-    const modeWhisper = document.getElementById('stt-mode-btn-whisper');
-    const modeWs = document.getElementById('stt-mode-btn-webspeech');
-    const curMode = this.sttMode || 'auto';
-    if (modeAuto) modeAuto.classList.toggle('active', curMode === 'auto');
-    if (modeWhisper) modeWhisper.classList.toggle('active', curMode === 'whisper');
-    if (modeWs) modeWs.classList.toggle('active', curMode === 'webspeech');
 
     // Sync Settings Voice Cards (Female & Male)
     const femaleCard = document.getElementById('settings-voice-female-card');
@@ -24023,9 +24220,6 @@ const HoldOnVoiceEngine = {
       // If Web Speech failed silently within <1.4s with 0 speech detected in auto mode, fallback to real audio capture!
       const elapsed = Date.now() - (this._recStartMs || 0);
       if (!this._recognitionManualStop && !this._receivedSpeechResult && elapsed > 0 && elapsed < 1400 && this.sttMode === 'auto') {
-        if (typeof HoldOnGeminiLiveEngine !== 'undefined' && (HoldOnGeminiLiveEngine.isActive || HoldOnGeminiLiveEngine.isConnecting)) {
-          return;
-        }
         this._webSpeechFailed = true;
         this.startAudioCapture();
         return;
@@ -24121,7 +24315,28 @@ const HoldOnVoiceEngine = {
 
   stopSpeaking() {
     this._speakSeq = (this._speakSeq || 0) + 1;
+    this._ttsStreamEnded = true;
+    this._ttsStreamHasFirstChunk = false;
+    this._ttsTextBuf = '';
+    this._ttsReadyChunks = {};
+    this._ttsNextPlayTime = 0;
     this._activeUtterance = null;
+    if (Array.isArray(this._ttsAbortControllers)) {
+      this._ttsAbortControllers.forEach(c => { try { c.abort(); } catch (e) {} });
+      this._ttsAbortControllers = [];
+    }
+    if (this._fillerSource) {
+      try { this._fillerSource.stop(); } catch (e) {}
+      try { this._fillerSource.disconnect(); } catch (e) {}
+      this._fillerSource = null;
+    }
+    if (Array.isArray(this._ttsActiveSources)) {
+      this._ttsActiveSources.forEach(s => {
+        try { s.onended = null; s.stop(); } catch (e) {}
+        try { s.disconnect(); } catch (e) {}
+      });
+      this._ttsActiveSources = [];
+    }
     this._stopMeterLoop();
     try { if (this._ttsMediaSrc) this._ttsMediaSrc.disconnect(); } catch (e) {}
     try { if (this._ttsAnalyser) this._ttsAnalyser.disconnect(); } catch (e) {}
@@ -24644,11 +24859,14 @@ const HoldOnVoiceEngine = {
         for (let i = 0; i < ch.length; i++) sumSq += ch[i] * ch[i];
         const rms = Math.sqrt(sumSq / ch.length);
         const now = Date.now();
-        if (rms > 0.008) {
+        if (rms > 0.010) {
+          if (this.isSpeaking && this.bargeInEnabled) {
+            this.triggerBargeIn();
+          }
           this._vadHasSpeech = true;
           this._vadLastSpeechMs = now;
           if (!this._holdToTalkActive) {
-            HoldOnAiCoach.updateInterimTranscript('🎙️ AI 收音中...（停頓約 1.3 秒自動識別送出）');
+            HoldOnAiCoach.updateInterimTranscript('🎙️ AI 收音中...（靜音即自動送出辨識）');
           }
         }
         // In Scheme A Push-to-Talk, NEVER auto-stop on silence while finger is held down!
@@ -24658,7 +24876,7 @@ const HoldOnVoiceEngine = {
           this._captureStartMs = now;
         }
         const maxElapsed = (now - this._captureStartMs) > (this._holdToTalkActive ? 30000 : 22000);
-        const pauseThreshold = (this.handsFreeMode && !this._holdToTalkActive) ? 1100 : 1350;
+        const pauseThreshold = (this.handsFreeMode && !this._holdToTalkActive) ? 850 : 950;
         const silentAfterSpeech = !this._holdToTalkActive && this._vadHasSpeech && (now - this._vadLastSpeechMs > pauseThreshold) && (now - this._captureStartMs > 650);
         if (silentAfterSpeech || maxElapsed) {
           this.stopAudioCapture(true);
@@ -24760,6 +24978,18 @@ const HoldOnVoiceEngine = {
         })
       };
       if (sttCtrl) fetchOpts.signal = sttCtrl.signal;
+      let sttText = '';
+      if (typeof HoldOnStreamingSTT !== 'undefined' && typeof HoldOnStreamingSTT.transcribePcm16 === 'function') {
+        try {
+          sttText = await HoldOnStreamingSTT.transcribePcm16(chunks, sr);
+        } catch (e) {
+          sttText = '';
+        }
+      }
+      if (sttText && sttText.trim()) {
+        await this.commitVoiceTranscript(sttText.trim(), true, { fromHoldToTalk: wasHoldToTalk });
+        return;
+      }
       const res = await fetch(`${apiBase}/api/stt`, fetchOpts);
       if (!res.ok) throw new Error(`STT HTTP ${res.status}`);
       const data = await res.json();
@@ -24831,10 +25061,6 @@ const HoldOnVoiceEngine = {
   },
 
   toggleListening() {
-    if (typeof HoldOnGeminiLiveEngine !== 'undefined' && (HoldOnGeminiLiveEngine.isActive || HoldOnGeminiLiveEngine.isConnecting)) {
-      this.setHandsFreeMode(false);
-      return;
-    }
     if (this.isListening || this._isCapturingAudio || this._holdAwaitingMic) {
       this.stopListening(true);
     } else {
@@ -24898,1386 +25124,106 @@ const HoldOnVoiceEngine = {
 };
 
 // ============================================================
-// GEMINI 4 LIVE ENGINE (AUDIO-ONLY FULL-DUPLEX VOICE + MCP TOOLS)
+// STREAMING STT CLIENT (TRANSCRIPTION-ONLY, ZERO IDLE STREAMING)
 // ============================================================
-const HoldOnGeminiLiveEngine = {
-  isActive: false,
-  isConnecting: false,
-  isSetupComplete: false,
-  isModelSpeaking: false,
-  _sessionGen: 0,
-  _startedAt: 0,
-  _ws: null,
-  _connTimeout: null,
-  _hudTimer: null,
-  _micStream: null,
-  _micCtx: null,
-  _micSource: null,
-  _micProcessor: null,
-  _micSilentGain: null,
-  _playCtx: null,
-  _playGain: null,
-  _nextPlayTime: 0,
-  _activeSources: [],
-  _idleTimer: null,
-  _maxSessionTimer: null,
-  _endCallTimer: null,
-  _pendingEndCall: false,
-  _pendingEndCallId: null,
-  _pendingEndCallFallbackTimer: null,
-  _cancelledToolIds: new Set(),
-  _lastActivityMs: 0,
-  _inputTranscriptBuf: '',
-  _outputTranscriptBuf: '',
-  _turnMcpActions: [],
-  _textDecoder: (typeof TextDecoder !== 'undefined') ? new TextDecoder('utf-8') : null,
-  _blobDecodeQueue: Promise.resolve(),
-  IDLE_TIMEOUT_MS: 95000,
-  MAX_SESSION_MS: 720000,
-
-  _toFiniteNum(v) {
-    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
-  },
-
-  _safeSanitizeToolResult(val, depth = 0, seen = null) {
-    if (depth > 5) return '[truncated]';
-    if (val === null || val === undefined) return null;
-    const t = typeof val;
-    if (t === 'string' || t === 'boolean') return val;
-    if (t === 'number') return Number.isFinite(val) ? val : null;
-    if (t === 'function' || t === 'symbol') return undefined;
-    if (typeof Element !== 'undefined' && val instanceof Element) return undefined;
-    const tracker = seen || new WeakSet();
-    if (t === 'object') {
-      if (tracker.has(val)) return '[circular]';
-      tracker.add(val);
-      if (Array.isArray(val)) {
-        const arr = [];
-        for (let i = 0; i < Math.min(val.length, 60); i++) {
-          const item = this._safeSanitizeToolResult(val[i], depth + 1, tracker);
-          arr.push(item === undefined ? null : item);
-        }
-        return arr;
-      }
-      const out = {};
-      const keys = Object.keys(val);
-      for (let i = 0; i < Math.min(keys.length, 60); i++) {
-        const k = keys[i];
-        const v = this._safeSanitizeToolResult(val[k], depth + 1, tracker);
-        if (v !== undefined) out[k] = v;
-      }
-      return out;
+const HoldOnStreamingSTT = {
+  _downsampleTo16kPcm16(chunks, srcRate) {
+    let totalLen = 0;
+    for (const c of chunks) totalLen += c.length;
+    const merged = new Float32Array(totalLen);
+    let offset = 0;
+    for (const c of chunks) { merged.set(c, offset); offset += c.length; }
+    const ratio = (srcRate || 16000) / 16000;
+    const outLen = Math.max(1, Math.floor(merged.length / ratio));
+    const pcm16 = new Int16Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const idx = Math.min(merged.length - 1, Math.floor(i * ratio));
+      const s = Math.max(-1, Math.min(1, merged[idx]));
+      pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
     }
-    return String(val);
+    return new Uint8Array(pcm16.buffer);
   },
 
-  unlockPlaybackSync() {
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return null;
-      if (!this._playCtx || this._playCtx.state === 'closed') {
-        try { this._playCtx = new AudioCtx({ sampleRate: 24000 }); } catch (e) { this._playCtx = new AudioCtx(); }
-        this._playGain = null;
-        this._nextPlayTime = this._playCtx.currentTime || 0;
-      }
-      if (!this._playGain && typeof this._playCtx.createGain === 'function') {
-        this._playGain = this._playCtx.createGain();
-        this._playGain.connect(this._playCtx.destination);
-      }
-      this._syncPlaybackGain();
-      if (this._playCtx.state === 'suspended' && typeof this._playCtx.resume === 'function') {
-        this._playCtx.resume().catch(() => {});
-      }
-      return this._playCtx;
-    } catch (e) {
-      return null;
+  _bytesToBase64(u8) {
+    let bin = '';
+    const step = 0x8000;
+    for (let i = 0; i < u8.length; i += step) {
+      bin += String.fromCharCode.apply(null, u8.subarray(i, i + step));
     }
+    return btoa(bin);
   },
 
-  _syncPlaybackGain() {
-    if (!this._playGain || !this._playCtx) return;
-    const muted = (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.voiceMuted);
-    const vol = (typeof HoldOnVoiceEngine !== 'undefined' && Number.isFinite(HoldOnVoiceEngine.voiceVolume))
-      ? Math.max(0, Math.min(1, HoldOnVoiceEngine.voiceVolume))
-      : 1.0;
-    const target = muted ? 0 : vol;
-    try {
-      this._playGain.gain.setValueAtTime(target, this._playCtx.currentTime || 0);
-    } catch (e) {
-      this._playGain.gain.value = target;
-    }
-  },
+  async transcribePcm16(chunks, sampleRate) {
+    if (!chunks || chunks.length === 0) return '';
+    const apiBase = (typeof HoldOnMemoryEngine !== 'undefined') ? HoldOnMemoryEngine.getApiBase() : ((window.location && /^https?:$/i.test(window.location.protocol)) ? '' : 'http://localhost:3000');
+    const headers = (typeof HoldOnMemoryEngine !== 'undefined' && typeof HoldOnMemoryEngine.getUserHeaders === 'function')
+      ? HoldOnMemoryEngine.getUserHeaders()
+      : { 'Content-Type': 'application/json' };
 
-  _scheduleEndCallWhenDrained(callId = null) {
-    this._pendingEndCall = true;
-    this._pendingEndCallId = callId;
-    clearTimeout(this._pendingEndCallFallbackTimer);
-    this._pendingEndCallFallbackTimer = setTimeout(() => {
-      if (!this._pendingEndCall) return;
-      this._pendingEndCall = false;
-      this._pendingEndCallId = null;
-      if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.setHandsFreeMode(false);
-      else this.stop('end_call_timeout');
-    }, 6000);
-  },
-
-  _maybeCompletePendingEndCall() {
-    if (!this._pendingEndCall) return;
-    if ((this._activeSources || []).length === 0) {
-      this._pendingEndCall = false;
-      this._pendingEndCallId = null;
-      clearTimeout(this._pendingEndCallFallbackTimer);
-      this._pendingEndCallFallbackTimer = null;
-      clearTimeout(this._endCallTimer);
-      this._endCallTimer = setTimeout(() => {
-        if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.setHandsFreeMode(false);
-        else this.stop('end_live_call');
-      }, 220);
-    }
-  },
-
-  _normalizeJointAlias(rawJoint) {
-    const j = String(rawJoint || '').trim().toLowerCase();
-    if (!j) return 'wrist';
-    if (/(?:wrist|腕|手腕)/.test(j)) return 'wrist';
-    if (/(?:shoulder|肩|膊)/.test(j)) return 'shoulder';
-    if (/(?:knee|膝|膝蓋)/.test(j)) return 'knee';
-    if (/(?:lower_?back|waist|lumbar|腰|下背)/.test(j)) return 'lowerBack';
-    if (/(?:elbow|肘|手肘)/.test(j)) return 'elbow';
-    return 'wrist';
-  },
-
-  buildSystemInstruction() {
-    const u = (typeof currentActiveUser !== 'undefined' && currentActiveUser) ? currentActiveUser : {};
-    const uid = (typeof getCurrentUserId === 'function') ? getCurrentUserId() : 'u1';
-    const wState = (typeof HoldOnMcpTools !== 'undefined') ? HoldOnMcpTools.get_workout_state() : { inWorkout: false };
-    const nut = (typeof HoldOnMcpTools !== 'undefined' && typeof HoldOnMcpTools.get_nutrition_summary === 'function')
-      ? HoldOnMcpTools.get_nutrition_summary()
-      : null;
-    const routineNames = (typeof userRoutines !== 'undefined' && Array.isArray(userRoutines))
-      ? userRoutines.slice(0, 5).map(r => r.name).join('、')
-      : '暫無';
-    const todayStr = (typeof getLocalDateStr === 'function') ? getLocalDateStr() : '';
-    let recInfo = '今日尚未睡眠打卡';
-    try {
-      const rec = JSON.parse(localStorage.getItem(`holdon_${uid}_recovery_${todayStr}`) || 'null');
-      if (rec) recInfo = `睡眠 ${rec.sleepHours || 7}h，準備度 ${rec.readinessScore || 75}分`;
-    } catch (e) {}
-
-    const outLang = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn()) ? 'en' : 'zh';
-    const mapped = (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.getMappedQwenVoice === 'function')
-      ? HoldOnVoiceEngine.getMappedQwenVoice(outLang)
-      : { displayName: '小喬' };
-    const workoutDesc = wState.inWorkout
-      ? `進行中【${wState.routineName}】目前動作「${(wState.exerciseName || '').split(' (')[0]}」，剩餘 ${wState.remainingSets} 組`
-      : `非訓練中（現有課表：${routineNames}）`;
-    const nutDesc = nut
-      ? `今日已攝取 ${nut.consumedCalories}/${nut.targetCalories} kcal，蛋白質 ${nut.macros?.protein?.consumed || 0}/${nut.macros?.protein?.target || 140}g`
-      : '無今日飲食紀錄';
-
-    const langRule = outLang === 'en'
-      ? 'Speak natural, concise American English (1–3 short spoken sentences per turn, no markdown).'
-      : '用自然口語、溫暖且精簡的繁體中文回覆（可聽懂廣東話／國語／英文並自然回應），每次回覆 1–3 句話、絕不使用 markdown 符號。';
-
-    return [
-      `你是「${mapped.displayName || '小喬'}」，Reply AI 私人健身與營養教練，正在與學員進行即時語音通話。`,
-      `學員檔案：目標=${u.goal || 'muscle'}，體重=${u.weight || 70}kg，經驗=${u.experience || 'intermediate'}。`,
-      `即時訓練狀態：${workoutDesc}。`,
-      `即時營養狀態：${nutDesc}。`,
-      `即時恢復狀態：${recInfo}。`,
-      langRule,
-      '核心操作規則：',
-      '1. 若沒聽清楚、只有 1–2 字雜音殘片或意義不明，絕不呼叫任何修改工具，禮貌用 1 句短問請學員再說一次。',
-      '2. 若學員詢問過去一週運動量／次數／概念問題（如「前一週深蹲一次跑步一次夠嗎」），直接用專業建議回答，絕不呼叫完組或改組數工具。',
-      '3. 當學員明確要求切換頁面、完組打卡、調整重量/次數/休息時間、加減組、換動作、回報關節痛、記餐/查蛋白質、記錄睡眠、建立或微調課表、或掛斷通話時，務必呼叫對應工具並依據真實回傳結果簡短回覆。',
-      '4. 當學員提到「熱身組／暖身組／一開始那組」要改重量或次數時，呼叫 adjust_next_set 必須傳入 setScope="first_warmup"（或指定全部熱身時傳 "warmup_all"），且 applyAllRemaining=false，絕不可改到正式組。',
-      '5. 若學員回報任何疑似受傷、扭到、拉傷、閃到、抽筋、頭暈、胸悶胸痛、發麻或劇痛（>=7/10），必須立刻呼叫 emergency_stop_workout 強制終止訓練、嚴禁換動作繼續練！只有輕中度單純關節不適（4–6/10）才用 handle_joint_pain_safety 安全換動作；若部位與痛感不明先問 1 句確認。'
-    ].join('\n');
-  },
-
-  getToolDeclarations() {
-    return [{
-      functionDeclarations: [
-        {
-          name: 'navigate_page',
-          description: 'Switch app tabs or UI state (workout, nutrition, recovery, records, store, settings, open/close chat, switch language, or end call).',
-          behavior: 'NON_BLOCKING',
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              page: { type: 'STRING', description: 'Target tab: workout, nutrition, recovery, records, store, or settings.' },
-              uiAction: { type: 'STRING', description: 'Optional UI action: NONE, OPEN_CHAT, CLOSE_CHAT, SET_LANG_EN, SET_LANG_ZH, or END_CALL.' }
-            }
-          }
-        },
-        {
-          name: 'get_workout_state',
-          description: 'Read the active workout session, current exercise, upcoming set weight/reps, and remaining sets.',
-          behavior: 'NON_BLOCKING',
-          parameters: { type: 'OBJECT', properties: {} }
-        },
-        {
-          name: 'complete_current_set',
-          description: 'Mark the current active set as completed when the user explicitly says they finished a set.',
-          behavior: 'NON_BLOCKING',
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              actualReps: { type: 'INTEGER', description: 'Actual reps completed if mentioned.' },
-              actualWeight: { type: 'NUMBER', description: 'Actual weight in kg if different from planned.' }
-            }
-          }
-        },
-        {
-          name: 'adjust_next_set',
-          description: 'Adjust target weight or reps for upcoming working set(s) or warm-up (W) set(s) in the active workout.',
-          behavior: 'NON_BLOCKING',
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              weightDelta: { type: 'NUMBER', description: 'Relative weight change in kg, e.g. -5 or 2.5.' },
-              targetWeight: { type: 'NUMBER', description: 'Absolute target weight in kg.' },
-              targetReps: { type: 'INTEGER', description: 'New target reps per set.' },
-              applyAllRemaining: { type: 'BOOLEAN', description: 'True to apply to all remaining working sets of this exercise.' },
-              setScope: { type: 'STRING', description: 'Target scope: working (default), first_warmup (for starting/first warm-up W set), warmup_next, or warmup_all.' },
-              warmupIndex: { type: 'INTEGER', description: '1-based warm-up set index when user specifies e.g. first or second warm-up set.' },
-              exerciseQuery: { type: 'STRING', description: 'Optional exercise name if user specified one.' }
-            }
-          }
-        },
-        {
-          name: 'adjust_rest_timer',
-          description: 'Skip the rest countdown timer or set rest duration in seconds.',
-          behavior: 'NON_BLOCKING',
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              action: { type: 'STRING', description: 'skip or reset' },
-              setSeconds: { type: 'INTEGER', description: 'Exact rest duration in seconds.' },
-              secondsDelta: { type: 'INTEGER', description: 'Relative change in seconds.' }
-            }
-          }
-        },
-        {
-          name: 'modify_sets_count',
-          description: 'Add (+1) or remove (-1) a set for the current active exercise.',
-          behavior: 'NON_BLOCKING',
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              delta: { type: 'INTEGER', description: '1 to add a set, -1 to remove the last set.' }
-            },
-            required: ['delta']
-          }
-        },
-        {
-          name: 'swap_exercise',
-          description: 'Swap the current or named exercise for a safer or preferred alternative.',
-          behavior: 'NON_BLOCKING',
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              targetQuery: { type: 'STRING', description: 'Exercise to replace (leave empty for current exercise).' },
-              replacementQuery: { type: 'STRING', description: 'Desired replacement exercise name (leave empty for safe substitute).' },
-              weightReductionPct: { type: 'NUMBER', description: 'Optional percentage weight reduction (e.g. 15).' }
-            }
-          }
-        },
-        {
-          name: 'add_or_skip_exercise',
-          description: 'Add a new exercise to the current session or skip/remove an exercise.',
-          behavior: 'NON_BLOCKING',
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              mode: { type: 'STRING', description: 'add or skip' },
-              exerciseQuery: { type: 'STRING', description: 'Exercise name.' },
-              setsCount: { type: 'INTEGER', description: 'Number of sets when adding.' },
-              weight: { type: 'NUMBER', description: 'Weight in kg when adding.' },
-              reps: { type: 'INTEGER', description: 'Reps per set when adding.' }
-            },
-            required: ['mode']
-          }
-        },
-        {
-          name: 'emergency_stop_workout',
-          description: 'IMMEDIATELY terminate the active workout session, stop all timers, and show emergency safety guidance when the user reports acute injury, sprain, strain, dizziness, chest pain, numbness, bleeding, or severe pain. NEVER swap exercises instead of stopping.',
-          behavior: 'NON_BLOCKING',
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              reason: { type: 'STRING', description: 'Brief description of reported injury or red-flag symptom.' },
-              jointName: { type: 'STRING', description: 'Affected joint/body part if mentioned.' },
-              symptoms: { type: 'STRING', description: 'Symptom summary (e.g. sprain, acute pain, dizzy).' }
-            }
-          }
-        },
-        {
-          name: 'handle_joint_pain_safety',
-          description: 'Execute joint safety fallback protocol when user reports clear joint pain during training.',
-          behavior: 'NON_BLOCKING',
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              jointName: { type: 'STRING', description: 'wrist, shoulder, knee, lowerBack, or elbow.' },
-              painLevel: { type: 'INTEGER', description: 'Pain severity from 1 to 10 (use 7+ for sharp pain).' },
-              exerciseQuery: { type: 'STRING', description: 'Optional exercise causing discomfort.' },
-              stopWorkout: { type: 'BOOLEAN', description: 'Set true to immediately stop the entire active workout for acute injury or severe pain (>=7/10).' }
-            },
-            required: ['jointName', 'painLevel']
-          }
-        },
-        {
-          name: 'get_nutrition_summary',
-          description: 'Get today consumed/remaining calories and protein/carbs/fat progress.',
-          behavior: 'NON_BLOCKING',
-          parameters: { type: 'OBJECT', properties: {} }
-        },
-        {
-          name: 'log_nutrition_entry',
-          description: 'Log a meal or drink into today nutrition tracker.',
-          behavior: 'NON_BLOCKING',
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              foodName: { type: 'STRING', description: 'Food or meal name.' },
-              calories: { type: 'NUMBER', description: 'Estimated calories (kcal).' },
-              protein: { type: 'NUMBER', description: 'Protein in grams.' },
-              carbs: { type: 'NUMBER', description: 'Carbs in grams.' },
-              fat: { type: 'NUMBER', description: 'Fat in grams.' },
-              mealType: { type: 'STRING', description: 'breakfast, lunch, dinner, or snack.' }
-            },
-            required: ['foodName', 'calories']
-          }
-        },
-        {
-          name: 'modify_or_create_routine',
-          description: 'Modify an existing saved routine, create a new routine, or prepare a recommended split preview.',
-          behavior: 'NON_BLOCKING',
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              mode: { type: 'STRING', description: 'modify, create, recommend_preview, or confirm_preview.' },
-              routineName: { type: 'STRING', description: 'Routine name.' },
-              exerciseId: { type: 'STRING', description: 'Exercise ID or keyword when modifying.' },
-              weight: { type: 'NUMBER', description: 'Target weight in kg.' },
-              reps: { type: 'INTEGER', description: 'Target reps.' },
-              restTime: { type: 'INTEGER', description: 'Rest time in seconds.' }
-            },
-            required: ['mode']
-          }
-        },
-        {
-          name: 'log_recovery_sleep',
-          description: 'Log last night sleep hours and quality into the Recovery tracker.',
-          behavior: 'NON_BLOCKING',
-          parameters: {
-            type: 'OBJECT',
-            properties: {
-              sleepHours: { type: 'NUMBER', description: 'Hours of sleep (1-12).' },
-              sleepQuality: { type: 'INTEGER', description: 'Quality rating 1-5.' }
-            },
-            required: ['sleepHours']
-          }
-        },
-        {
-          name: 'end_live_call',
-          description: 'Hang up and exit the Gemini Live voice call when user says goodbye or asks to end the call.',
-          behavior: 'NON_BLOCKING',
-          parameters: { type: 'OBJECT', properties: {} }
-        }
-      ]
-    }];
-  },
-
-  executeToolCall(name, args = {}, callId = null) {
-    const a = (args && typeof args === 'object') ? args : {};
-    if (typeof FloatingAIOrb !== 'undefined' && this.isActive) {
-      FloatingAIOrb.setState('MULTI_AI_SYNC', { text: '同步課表與數據...' });
-    }
-    let res = { success: false, error: `Unknown tool: ${name}` };
-    let note = '';
-
-    try {
-      if (name === 'navigate_page') {
-        const uiAct = String(a.uiAction || 'NONE').toUpperCase().trim();
-        const pg = a.page ? String(a.page).toLowerCase().trim() : '';
-        const allowedPages = ['workout', 'nutrition', 'recovery', 'records', 'store', 'settings'];
-        const navOutcomes = [];
-        let handledAny = false;
-
-        if (uiAct === 'END_CALL') {
-          handledAny = true;
-          note = '結束 Live 通話 ✓';
-          this._scheduleEndCallWhenDrained(callId);
-          navOutcomes.push('已排程於語音回覆結束後自動掛斷');
-        } else if (uiAct === 'SET_LANG_EN' && typeof HoldOnI18n !== 'undefined') {
-          handledAny = true;
-          HoldOnI18n.setLang('en');
-          note = '切換為英文介面 ✓';
-          navOutcomes.push('已切換英文介面');
-        } else if (uiAct === 'SET_LANG_ZH' && typeof HoldOnI18n !== 'undefined') {
-          handledAny = true;
-          HoldOnI18n.setLang('zh');
-          note = '切換為繁體中文介面 ✓';
-          navOutcomes.push('已切換繁體中文介面');
-        } else if (uiAct === 'OPEN_CHAT' && typeof CoachChatBottomSheet !== 'undefined') {
-          handledAny = true;
-          CoachChatBottomSheet.open();
-          note = '展開對話視窗 ✓';
-          navOutcomes.push('已展開對話視窗');
-        } else if (uiAct === 'CLOSE_CHAT') {
-          handledAny = true;
-          if (typeof closeBlockingModals === 'function') closeBlockingModals();
-          if (typeof CoachChatBottomSheet !== 'undefined') CoachChatBottomSheet.close();
-          note = '關閉對話與彈窗 ✓';
-          navOutcomes.push('已關閉對話與彈窗');
-        }
-
-        if (pg) {
-          if (!allowedPages.includes(pg)) {
-            res = { success: false, error: `不支援的頁面名稱：${pg}（可用：workout, nutrition, recovery, records, store, settings）` };
-          } else {
-            handledAny = true;
-            if (pg === 'settings' && typeof openSettingsPage === 'function') {
-              openSettingsPage();
-            } else if (typeof switchTab === 'function') {
-              switchTab(pg);
-            }
-            note = note || `切換至 ${pg} 頁面 ✓`;
-            navOutcomes.push(`已切換至 ${pg}`);
-            res = { success: true, page: pg, uiAction: uiAct, message: navOutcomes.join('；') };
-          }
-        } else if (handledAny) {
-          res = { success: true, uiAction: uiAct, message: navOutcomes.join('；') };
-        } else {
-          res = { success: false, error: '請指定要切換的頁面或 UI 動作' };
-        }
-      } else if (name === 'get_workout_state' && typeof HoldOnMcpTools !== 'undefined') {
-        res = HoldOnMcpTools.get_workout_state();
-        note = res.inWorkout ? `查詢進行中：${(res.exerciseName || '').split(' (')[0]}` : '查詢課表狀態 ✓';
-      } else if (name === 'complete_current_set' && typeof HoldOnMcpTools !== 'undefined') {
-        res = HoldOnMcpTools.complete_current_set({
-          actualReps: a.actualReps,
-          actualWeight: a.actualWeight
-        });
-        if (res && res.success) note = res.message || '完組打卡 ✓';
-      } else if (name === 'adjust_next_set' && typeof HoldOnMcpTools !== 'undefined') {
-        const hasWeightChange = this._toFiniteNum(a.weightDelta) !== null || this._toFiniteNum(a.targetWeight) !== null;
-        const scopeStr = String(a.setScope || '').toLowerCase().trim();
-        const isWarmArg = ['first_warmup', 'warmup_next', 'warmup_all'].includes(scopeStr) || (this._toFiniteNum(a.warmupIndex) !== null);
-        res = HoldOnMcpTools.adjust_next_set({
-          weightDelta: a.weightDelta,
-          targetWeight: a.targetWeight,
-          targetReps: a.targetReps,
-          setScope: scopeStr || undefined,
-          warmupIndex: this._toFiniteNum(a.warmupIndex) || undefined,
-          applyAllRemaining: a.applyAllRemaining !== undefined && a.applyAllRemaining !== null
-            ? Boolean(a.applyAllRemaining)
-            : (isWarmArg ? scopeStr === 'warmup_all' : hasWeightChange),
-          exerciseQuery: a.exerciseQuery || '',
-          reason: 'Gemini Live 語音微調'
-        });
-        if (res && res.success) note = res.message || '已調整課表重量/次數 ✓';
-      } else if (name === 'adjust_rest_timer' && typeof HoldOnMcpTools !== 'undefined') {
-        res = HoldOnMcpTools.adjust_rest_timer({
-          action: a.action,
-          setSeconds: a.setSeconds,
-          secondsDelta: a.secondsDelta,
-          reason: 'Gemini Live 計時控制'
-        });
-        if (res && res.success) note = a.action === 'skip' ? '已跳過休息 ✓' : `休息調整為 ${res.currentRestSeconds}s ✓`;
-      } else if (name === 'modify_sets_count' && typeof HoldOnMcpTools !== 'undefined') {
-        res = HoldOnMcpTools.modify_sets_count({
-          delta: this._toFiniteNum(a.delta),
-          exerciseQuery: a.exerciseQuery || ''
-        });
-        if (res && res.success) note = res.message || '已調整組數 ✓';
-      } else if (name === 'swap_exercise' && typeof HoldOnMcpTools !== 'undefined') {
-        res = HoldOnMcpTools.swap_exercise({
-          targetQuery: a.targetQuery || '',
-          replacementQuery: a.replacementQuery || '',
-          weightReductionPct: this._toFiniteNum(a.weightReductionPct) || 0
-        });
-        if (res && res.success) note = res.message || '已替換動作 ✓';
-      } else if (name === 'add_or_skip_exercise' && typeof HoldOnMcpTools !== 'undefined') {
-        const exMode = String(a.mode || '').toLowerCase().trim();
-        if (exMode === 'skip') {
-          res = HoldOnMcpTools.remove_or_skip_exercise({ exerciseQuery: a.exerciseQuery || '' });
-        } else if (exMode === 'add') {
-          res = HoldOnMcpTools.add_exercise_to_session({
-            exerciseQuery: a.exerciseQuery || '',
-            setsCount: a.setsCount,
-            weight: a.weight,
-            reps: a.reps
-          });
-        } else {
-          res = { success: false, error: `無效的操作模式：${a.mode || ''}（請使用 add 或 skip）` };
-        }
-        if (res && res.success) note = res.message || '已更新訓練動作 ✓';
-      } else if (name === 'emergency_stop_workout' && typeof HoldOnMcpTools !== 'undefined') {
-        res = HoldOnMcpTools.emergency_stop_workout({
-          reason: a.reason || a.symptoms || '語音回報受傷或安全紅線',
-          jointName: this._normalizeJointAlias(a.jointName || '')
-        });
-        if (res && res.success) note = '🚨 緊急安全停止訓練 ✓';
-      } else if (name === 'handle_joint_pain_safety' && typeof HoldOnMcpTools !== 'undefined') {
-        const uid = (typeof getCurrentUserId === 'function') ? getCurrentUserId() : 'u1';
-        const wState = HoldOnMcpTools.get_workout_state();
-        const exHit = a.exerciseQuery ? HoldOnMcpTools.findExerciseFuzzy(a.exerciseQuery) : null;
-        const joint = this._normalizeJointAlias(a.jointName);
-        const rawPain = this._toFiniteNum(a.painLevel);
-        const pLevel = rawPain !== null ? Math.max(1, Math.min(10, Math.round(rawPain))) : 6;
-        if (!wState.inWorkout && !exHit && !(a.exerciseQuery && String(a.exerciseQuery).trim())) {
-          res = {
-            success: true,
-            inWorkout: false,
-            jointName: joint,
-            painLevel: pLevel,
-            adviceOnly: true,
-            message: pLevel >= 7
-              ? `已收到你回報 ${joint} 明顯疼痛（${pLevel}/10）。目前未在訓練中，建議先停止會擠壓該關節的動作，先問清楚疼痛動作再調整課表。`
-              : `已記錄 ${joint} 輕中度不適（${pLevel}/10）。開始訓練前若做特定動作不舒服，請告訴我動作名稱我幫你換成低關節壓力替代動作。`
-          };
-          note = `關節安全提醒 (${joint}) ✓`;
-        } else if (wState.inWorkout && (Boolean(a.stopWorkout) || pLevel >= 7)) {
-          res = HoldOnMcpTools.emergency_stop_workout({
-            reason: `${joint} 劇烈不適 (${pLevel}/10)`,
-            jointName: joint
-          });
-          res.painLevel = pLevel;
-          res.jointName = joint;
-          if (res && res.success) note = `🚨 緊急停止訓練 (${joint} ${pLevel}/10) ✓`;
-        } else {
-          const targetExId = exHit
-            ? exHit.id
-            : (wState.inWorkout && wState.exerciseId ? wState.exerciseId : 'bp');
-          res = HoldOnMcpTools.mcp_execute_joint_fallback(uid, targetExId, pLevel, joint);
-          if (wState.inWorkout && typeof HoldOnMemoryEngine !== 'undefined' && typeof HoldOnMemoryEngine.syncActiveExercise === 'function') {
-            const activeEx = currentWorkout && Array.isArray(currentWorkout.exercises)
-              ? currentWorkout.exercises[wState.exerciseIndex || 0]
-              : null;
-            if (activeEx) HoldOnMemoryEngine.syncActiveExercise(activeEx);
-          }
-          if (res && res.success) note = res.message || `關節安全降階 (${joint}) ✓`;
-        }
-      } else if (name === 'get_nutrition_summary' && typeof HoldOnMcpTools !== 'undefined') {
-        res = HoldOnMcpTools.get_nutrition_summary();
-        const gapP = Math.max(0, (res.macros?.protein?.target || 140) - (res.macros?.protein?.consumed || 0));
-        note = `今日已吃 ${res.consumedCalories} kcal · 蛋白尚缺 ${gapP}g`;
-      } else if (name === 'log_nutrition_entry' && typeof HoldOnMcpTools !== 'undefined') {
-        res = HoldOnMcpTools.log_nutrition_entry({
-          foodName: a.foodName || '餐點',
-          calories: a.calories,
-          protein: a.protein,
-          carbs: a.carbs,
-          fat: a.fat,
-          mealType: a.mealType || 'lunch'
-        });
-        if (res && res.success) note = res.message || '飲食入庫 ✓';
-      } else if (name === 'modify_or_create_routine' && typeof HoldOnMcpTools !== 'undefined') {
-        const mode = String(a.mode || 'modify').toLowerCase().trim();
-        if (mode === 'confirm_preview' && typeof HoldOnAiCoach !== 'undefined' && typeof HoldOnAiCoach.applyRoutineDraft === 'function') {
-          const applied = HoldOnAiCoach.applyRoutineDraft(null, 'start', false);
-          if (applied) {
-            res = { success: true, confirmed: true, message: '已將預覽課表加入並啟動訓練！' };
-            note = '套用並開始新課表 ✓';
-          } else {
-            res = { success: false, error: '目前沒有待確認的推薦課表預覽' };
-          }
-        } else if (mode === 'recommend_preview' && typeof HoldOnAiCoach !== 'undefined' && typeof HoldOnAiCoach.executeRecommendRoutineWorkflow === 'function') {
-          const recOut = HoldOnAiCoach.executeRecommendRoutineWorkflow(a.routineName || '推薦課表', {});
-          if (recOut && recOut.customHtml && typeof HoldOnAiCoach.appendMessage === 'function') {
-            HoldOnAiCoach.appendMessage('coach', recOut.reply || '已準備推薦課表預覽', { customHtml: recOut.customHtml, mcpTitle: recOut.mcpTitle, mcpAction: recOut.mcpAction });
-          }
-          res = { success: true, reply: recOut.reply, previewReady: true };
-          note = recOut.mcpTitle || '推薦課表預覽 ✓';
-        } else if (mode === 'create') {
-          res = HoldOnMcpTools.create_new_routine({ name: a.routineName || 'AI 自訂課表', restTime: a.restTime });
-          if (res && res.success) note = res.message || '建立新課表 ✓';
-        } else {
-          res = HoldOnMcpTools.modify_user_routine({
-            routineName: a.routineName,
-            exerciseId: a.exerciseId,
-            weight: a.weight,
-            reps: a.reps,
-            restTime: a.restTime
-          });
-          if (res && res.success) note = res.message || '課表更新 ✓';
-        }
-      } else if (name === 'log_recovery_sleep' && typeof HoldOnAiCoach !== 'undefined' && typeof HoldOnAiCoach.executeLogRecoveryWorkflow === 'function') {
-        const hrsNum = this._toFiniteNum(a.sleepHours);
-        const safeHrs = hrsNum !== null ? Math.max(1, Math.min(12, hrsNum)) : 7;
-        const qualNum = this._toFiniteNum(a.sleepQuality);
-        const safeQual = qualNum !== null ? Math.max(1, Math.min(5, Math.round(qualNum))) : undefined;
-        const hasActiveWorkout = Boolean(typeof currentWorkout !== 'undefined' && currentWorkout && Array.isArray(currentWorkout.exercises) && currentWorkout.exercises.length > 0);
-        const recOut = HoldOnAiCoach.executeLogRecoveryWorkflow(`${safeHrs} 小時`, {
-          silentNav: hasActiveWorkout,
-          actionParams: { sleepHours: safeHrs, quality: safeQual }
-        });
-        res = { success: true, reply: recOut.reply, mcpAction: recOut.mcpAction, sleepHours: safeHrs };
-        note = recOut.mcpAction || '睡眠恢復打卡 ✓';
-      } else if (name === 'end_live_call') {
-        note = '結束 Live 通話 ✓';
-        this._scheduleEndCallWhenDrained(callId);
-        res = { success: true, ended: true, message: '即將在說完再見後結束通話' };
-      }
-    } catch (err) {
-      res = { success: false, error: String((err && err.message) || err) };
-    }
-
-    if (note) {
-      this._turnMcpActions.push(note);
-      if (typeof HoldOnVoiceEngine !== 'undefined') {
-        HoldOnVoiceEngine.updateLiveCallHud('transcribing', note);
-      }
-    }
-    return this._safeSanitizeToolResult(res);
-  },
-
-  _resetActivityTimer() {
-    this._lastActivityMs = Date.now();
-  },
-
-  interruptPlayback() {
-    this.isModelSpeaking = false;
-    if (this._playCtx && this._playGain && this._playCtx.state === 'running') {
-      try {
-        const now = this._playCtx.currentTime || 0;
-        this._playGain.gain.cancelScheduledValues(now);
-        this._playGain.gain.setValueAtTime(this._playGain.gain.value, now);
-        this._playGain.gain.linearRampToValueAtTime(0, now + 0.012);
-      } catch (e) {}
-    }
-    (this._activeSources || []).forEach(src => {
-      try { src.onended = null; } catch (e) {}
-      try { src.stop(); } catch (e) {}
-      try { src.disconnect(); } catch (e) {}
+    const tokRes = await fetch(apiBase + '/api/stt/stream-token', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({})
     });
-    this._activeSources = [];
-    if (this._playCtx) {
-      this._nextPlayTime = this._playCtx.currentTime || 0;
-      setTimeout(() => {
-        if (this.isActive && !this.isModelSpeaking) this._syncPlaybackGain();
-      }, 16);
-    } else {
-      this._nextPlayTime = 0;
-    }
-    if (typeof FloatingAIOrb !== 'undefined') {
-      FloatingAIOrb.setAudioLevel(0);
-      if (this.isActive) FloatingAIOrb.setState('LISTENING', { text: 'Live 聆聽中...' });
-    }
-    if (typeof HoldOnVoiceEngine !== 'undefined' && this.isActive) {
-      HoldOnVoiceEngine.updateLiveCallHud('listening');
-    }
-  },
+    if (!tokRes.ok) return '';
+    const tokData = await tokRes.json();
+    if (!tokData || !tokData.success || !tokData.wsUrl) return '';
 
-  enqueuePcm24k(base64Str) {
-    if (!base64Str || !this.isActive) return;
-    try {
-      const bin = atob(base64Str);
-      const len = bin.length;
-      const bytes = new Uint8Array(len);
-      for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
-      const view = new DataView(bytes.buffer);
-      const sampleCount = Math.floor(len / 2);
-      if (sampleCount === 0) return;
+    const pcmBytes = this._downsampleTo16kPcm16(chunks, sampleRate);
+    const frameBytes = 6400; // 200ms @ 16kHz PCM16 mono
 
-      const floatBuf = new Float32Array(sampleCount);
-      for (let i = 0; i < sampleCount; i++) {
-        floatBuf[i] = view.getInt16(i * 2, true) / 32768.0;
-      }
-
-      if (!this._playCtx || this._playCtx.state === 'closed') {
-        this.unlockPlaybackSync();
-      }
-      if (!this._playCtx) return;
-      if (!this._playGain && typeof this._playCtx.createGain === 'function') {
-        this._playGain = this._playCtx.createGain();
-        this._playGain.connect(this._playCtx.destination);
-      }
-      this._syncPlaybackGain();
-      if (this._playCtx.state === 'suspended' && typeof this._playCtx.resume === 'function') {
-        this._playCtx.resume().catch(() => {});
-      }
-
-      // Guard against unbounded queued buffers if browser leaves AudioContext suspended
-      if (this._activeSources.length >= 64) {
-        const oldest = this._activeSources.shift();
-        if (oldest) {
-          try { oldest.onended = null; oldest.stop(); oldest.disconnect(); } catch (e) {}
-        }
-      }
-
-      const audioBuf = this._playCtx.createBuffer(1, sampleCount, 24000);
-      audioBuf.getChannelData(0).set(floatBuf);
-      const src = this._playCtx.createBufferSource();
-      src.buffer = audioBuf;
-      src.connect(this._playGain || this._playCtx.destination);
-
-      const now = this._playCtx.currentTime || 0;
-      const startAt = (this._nextPlayTime && this._nextPlayTime > now + 0.005)
-        ? this._nextPlayTime
-        : (now + 0.06);
-      this._nextPlayTime = startAt + audioBuf.duration;
-      this.isModelSpeaking = true;
-      this._activeSources.push(src);
-
-      if (typeof FloatingAIOrb !== 'undefined') {
-        FloatingAIOrb.setState('SPEAKING', { text: this._outputTranscriptBuf || 'Live 語音回覆中...' });
-        FloatingAIOrb.setAudioLevel(0.65);
-      }
-      if (typeof HoldOnVoiceEngine !== 'undefined') {
-        HoldOnVoiceEngine.updateLiveCallHud('speaking', this._outputTranscriptBuf || '');
-      }
-
-      let endedHandled = false;
-      const markChunkDone = () => {
-        if (endedHandled) return;
-        endedHandled = true;
-        this._activeSources = this._activeSources.filter(s => s !== src);
-        try { src.disconnect(); } catch (e) {}
-        if (this._activeSources.length === 0) {
-          this.isModelSpeaking = false;
-          if (typeof FloatingAIOrb !== 'undefined') {
-            FloatingAIOrb.setAudioLevel(0);
-            if (this.isActive) FloatingAIOrb.setState('LISTENING', { text: 'Live 聆聽中...' });
-          }
-          if (typeof HoldOnVoiceEngine !== 'undefined' && this.isActive) {
-            HoldOnVoiceEngine.updateLiveCallHud('listening');
-          }
-          this._maybeCompletePendingEndCall();
-        }
+    return await new Promise((resolve) => {
+      let settled = false;
+      let transcript = '';
+      const ws = new WebSocket(tokData.wsUrl);
+      const finish = (txt) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { ws.close(); } catch (e) {}
+        resolve((txt || '').trim());
       };
+      const timer = setTimeout(() => finish(transcript), 3800);
 
-      const watchdogMs = Math.max(1500, Math.round(audioBuf.duration * 1000) + 2500);
-      const wdTimer = setTimeout(markChunkDone, watchdogMs);
-      src.onended = () => {
-        clearTimeout(wdTimer);
-        markChunkDone();
-      };
-      src.start(startAt);
-    } catch (e) {
-      console.warn('Gemini Live PCM playback error:', e);
-    }
-  },
-
-  _flushUserTranscriptOnly() {
-    const uTxt = String(this._inputTranscriptBuf || '').trim();
-    this._inputTranscriptBuf = '';
-    if (!uTxt || typeof HoldOnAiCoach === 'undefined') return;
-    HoldOnAiCoach.appendMessage('user', uTxt);
-    const meaningful = uTxt.replace(/[\s.,!?。，！？、…\-—~]+/g, '');
-    if (meaningful.length >= 2 && typeof HoldOnMemoryEngine !== 'undefined') {
-      HoldOnMemoryEngine.extractFromEvent({ text: uTxt, eventType: 'chat', role: 'user', agent: 'GEMINI_LIVE', route: 'GEMINI_LIVE' });
-    }
-  },
-
-  _flushTurnTranscripts(opts = {}) {
-    this._flushUserTranscriptOnly();
-    const rawM = String(this._outputTranscriptBuf || '').trim();
-    const mTxt = (opts.interrupted && rawM && !/[…\.]$/.test(rawM)) ? (rawM + '…') : rawM;
-    const mcpNotes = (this._turnMcpActions || []).slice();
-    this._outputTranscriptBuf = '';
-    this._turnMcpActions = [];
-
-    if (typeof HoldOnAiCoach === 'undefined') return;
-    if (mTxt || mcpNotes.length > 0) {
-      const replyShown = mTxt || mcpNotes.join(' · ');
-      HoldOnAiCoach.appendMessage('coach', replyShown, {
-        mcpTitle: mcpNotes.length > 0 ? 'Gemini Live 即時控制' : undefined,
-        mcpAction: mcpNotes.length > 0 ? mcpNotes.join(' | ') : undefined,
-        ragCitation: 'Gemini 4 Live'
-      });
-      HoldOnAiCoach.updateBarSpeech(`「${replyShown}」`);
-      const meaningfulM = replyShown.replace(/[\s.,!?。，！？、…\-—~]+/g, '');
-      if (meaningfulM.length >= 2 && !opts.interrupted && typeof HoldOnMemoryEngine !== 'undefined') {
-        HoldOnMemoryEngine.extractFromEvent({ text: replyShown, eventType: 'chat', role: 'assistant', agent: 'GeminiLive', route: 'GEMINI_LIVE' });
-      }
-    }
-  },
-
-  _arrayBufferToBase64(bytes) {
-    let binary = '';
-    const chunk = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunk) {
-      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-    }
-    return btoa(binary);
-  },
-
-  _stopMicNodes() {
-    try {
-      if (this._micProcessor) {
-        this._micProcessor.onaudioprocess = null;
-        this._micProcessor.disconnect();
-      }
-    } catch (e) {}
-    try { if (this._micSilentGain) this._micSilentGain.disconnect(); } catch (e) {}
-    try { if (this._micSource) this._micSource.disconnect(); } catch (e) {}
-    try { if (this._micStream) this._micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
-    try {
-      if (this._micCtx && this._micCtx.state !== 'closed' && typeof this._micCtx.close === 'function') {
-        const p = this._micCtx.close();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-      }
-    } catch (e) {}
-    this._micProcessor = null;
-    this._micSilentGain = null;
-    this._micSource = null;
-    this._micStream = null;
-    this._micCtx = null;
-  },
-
-  _startMicStream() {
-    if (!this._micStream || !this.isActive) return;
-    // Preserve _micStream while resetting any stale nodes
-    const activeStream = this._micStream;
-    this._micStream = null;
-    this._stopMicNodes();
-    this._micStream = activeStream;
-
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    let ctx;
-    try { ctx = new AudioCtx({ sampleRate: 16000 }); } catch (e) { ctx = new AudioCtx(); }
-    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') ctx.resume().catch(() => {});
-
-    const source = ctx.createMediaStreamSource(this._micStream);
-    const processor = ctx.createScriptProcessor(2048, 1, 1);
-    const silentGain = ctx.createGain();
-    silentGain.gain.value = 0;
-
-    this._micCtx = ctx;
-    this._micSource = source;
-    this._micProcessor = processor;
-    this._micSilentGain = silentGain;
-    const hwRate = ctx.sampleRate || 16000;
-
-    // Hybrid Client-Side VAD + 100ms frame batching (saves ~60-85% idle audio tokens + suppresses speaker echo)
-    const FRAME_SAMPLES = 1600; // 100ms @ 16kHz
-    let pcmAccum = new Int16Array(FRAME_SAMPLES);
-    let accumCount = 0;
-    const preRoll = [];
-    let vadActive = false;
-    let lastSpeechAt = 0;
-    let consecutiveSpeechFrames = 0;
-    const HANGOVER_MS = 900;
-
-    const sendPcm16Frame = (int16Frame) => {
-      if (!this._ws || this._ws.readyState !== WebSocket.OPEN) return;
-      const b64 = this._arrayBufferToBase64(new Uint8Array(int16Frame.buffer, int16Frame.byteOffset, int16Frame.byteLength));
-      try {
-        this._ws.send(JSON.stringify({
-          realtimeInput: {
-            audio: { data: b64, mimeType: 'audio/pcm;rate=16000' }
+      ws.onopen = () => {
+        ws.send(JSON.stringify({
+          setup: {
+            model: 'models/' + (tokData.model || 'gemini-3.5-transcribe-live'),
+            generationConfig: { responseModalities: ['TEXT'] },
+            inputAudioTranscription: { mode: 'smart' }
           }
         }));
-      } catch (e) {}
-    };
+      };
 
-    const sendAudioStreamEnd = () => {
-      if (!this._ws || this._ws.readyState !== WebSocket.OPEN) return;
-      try {
-        this._ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
-      } catch (e) {}
-    };
-
-    processor.onaudioprocess = (ev) => {
-      if (!this.isActive || !this.isSetupComplete || !this._ws || this._ws.readyState !== WebSocket.OPEN) return;
-      const rawIn = ev.inputBuffer.getChannelData(0);
-      let sumSq = 0;
-      for (let i = 0; i < rawIn.length; i++) sumSq += rawIn[i] * rawIn[i];
-      const rms = Math.sqrt(sumSq / rawIn.length);
-
-      if (typeof FloatingAIOrb !== 'undefined' && !this.isModelSpeaking) {
-        FloatingAIOrb.setAudioLevel(Math.min(1, rms * 8));
-      }
-
-      // Anti-aliased boxcar downsample to 16000 Hz
-      let pcmFloat = rawIn;
-      if (hwRate !== 16000) {
-        const ratio = hwRate / 16000;
-        const outLen = Math.max(1, Math.round(rawIn.length / ratio));
-        pcmFloat = new Float32Array(outLen);
-        for (let i = 0; i < outLen; i++) {
-          const s0 = Math.floor(i * ratio);
-          const s1 = Math.min(rawIn.length, Math.max(s0 + 1, Math.floor((i + 1) * ratio)));
-          let acc = 0;
-          for (let k = s0; k < s1; k++) acc += rawIn[k];
-          pcmFloat[i] = acc / (s1 - s0);
-        }
-      }
-
-      // Append to 100ms frame accumulator and flush when ready
-      let offset = 0;
-      while (offset < pcmFloat.length) {
-        const take = Math.min(FRAME_SAMPLES - accumCount, pcmFloat.length - offset);
-        for (let i = 0; i < take; i++) {
-          const clamped = Math.max(-1, Math.min(1, pcmFloat[offset + i]));
-          pcmAccum[accumCount + i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7FFF;
-        }
-        accumCount += take;
-        offset += take;
-
-        if (accumCount === FRAME_SAMPLES) {
-          const frameCopy = pcmAccum;
-          pcmAccum = new Int16Array(FRAME_SAMPLES);
-          accumCount = 0;
-
-          let fSum = 0;
-          for (let j = 0; j < FRAME_SAMPLES; j++) {
-            const norm = frameCopy[j] / 32768.0;
-            fSum += norm * norm;
-          }
-          const frameRms = Math.sqrt(fSum / FRAME_SAMPLES);
-          const thresh = this.isModelSpeaking ? 0.045 : 0.014;
-          const nowMs = Date.now();
-
-          if (frameRms >= thresh) {
-            consecutiveSpeechFrames++;
-            lastSpeechAt = nowMs;
-            if (consecutiveSpeechFrames >= 3) {
-              this._resetActivityTimer();
+      ws.onmessage = async (ev) => {
+        try {
+          const raw = (typeof Blob !== 'undefined' && ev.data instanceof Blob) ? await ev.data.text() : String(ev.data || '');
+          const msg = JSON.parse(raw);
+          if (msg.setupComplete) {
+            for (let off = 0; off < pcmBytes.length; off += frameBytes) {
+              const slice = pcmBytes.subarray(off, Math.min(pcmBytes.length, off + frameBytes));
+              ws.send(JSON.stringify({
+                realtimeInput: {
+                  audio: { data: this._bytesToBase64(slice), mimeType: 'audio/pcm;rate=16000' }
+                }
+              }));
             }
-            if (!vadActive) {
-              vadActive = true;
-              while (preRoll.length > 0) sendPcm16Frame(preRoll.shift());
-            }
-            sendPcm16Frame(frameCopy);
-          } else {
-            consecutiveSpeechFrames = 0;
-            if (vadActive) {
-              if ((nowMs - lastSpeechAt) <= HANGOVER_MS) {
-                sendPcm16Frame(frameCopy);
-              } else {
-                vadActive = false;
-                sendAudioStreamEnd();
-                preRoll.push(frameCopy);
-                if (preRoll.length > 3) preRoll.shift();
-              }
-            } else {
-              preRoll.push(frameCopy);
-              if (preRoll.length > 3) preRoll.shift();
-            }
-          }
-        }
-      }
-    };
-
-    source.connect(processor);
-    processor.connect(silentGain);
-    silentGain.connect(ctx.destination);
-  },
-
-  _decodeWsPayloadText(raw) {
-    if (typeof raw === 'string') return raw;
-    if (raw instanceof ArrayBuffer) {
-      return this._textDecoder ? this._textDecoder.decode(raw) : '';
-    }
-    if (ArrayBuffer.isView(raw)) {
-      return this._textDecoder ? this._textDecoder.decode(raw) : '';
-    }
-    return '';
-  },
-
-  _handleServerMessage(rawText, ws, gen) {
-    if (!rawText || gen !== this._sessionGen || this._ws !== ws) return;
-    let msg;
-    try {
-      msg = JSON.parse(rawText);
-    } catch (err) {
-      console.warn('Gemini Live JSON parse error:', err);
-      return;
-    }
-
-    if (msg.setupComplete) {
-      clearTimeout(this._connTimeout);
-      this._connTimeout = null;
-      this.isActive = true;
-      this.isSetupComplete = true;
-      this.isConnecting = false;
-      this._startedAt = Date.now();
-      this._resetActivityTimer();
-      this._startMicStream();
-
-      const isEn = (typeof HoldOnI18n !== 'undefined' && HoldOnI18n.isEn());
-      clearInterval(this._hudTimer);
-      this._hudTimer = setInterval(() => {
-        if (!this.isActive || gen !== this._sessionGen) return;
-        if (typeof HoldOnVoiceEngine !== 'undefined' && !this.isModelSpeaking) {
-          HoldOnVoiceEngine.updateLiveCallHud('listening');
-        }
-      }, 1000);
-
-      if (typeof HoldOnVoiceEngine !== 'undefined') {
-        HoldOnVoiceEngine.updateLiveCallHud('listening', isEn ? '🎙️ Gemini Live connected — speak anytime' : '🎙️ Gemini Live 已連線，請直接說話');
-      }
-      if (typeof FloatingAIOrb !== 'undefined') {
-        FloatingAIOrb.setState('LISTENING', { text: isEn ? 'Live Coach Listening...' : 'Live 語音教練聆聽中...' });
-      }
-      if (this._resolveSetupWait) {
-        const fn = this._resolveSetupWait;
-        this._resolveSetupWait = null;
-        fn(true);
-      }
-      return;
-    }
-
-    if (msg.goAway) {
-      if (typeof showSafetyBanner === 'function') {
-        showSafetyBanner('Gemini Live 連線即將逾時，已為你自動掛斷省電', 'info');
-      }
-      if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.setHandsFreeMode(false);
-      else this.stop('goAway');
-      return;
-    }
-
-    if (msg.toolCallCancellation && Array.isArray(msg.toolCallCancellation.ids)) {
-      msg.toolCallCancellation.ids.forEach(cid => {
-        this._cancelledToolIds.add(cid);
-        if (this._pendingEndCall && this._pendingEndCallId === cid) {
-          this._pendingEndCall = false;
-          this._pendingEndCallId = null;
-          clearTimeout(this._pendingEndCallFallbackTimer);
-          this._pendingEndCallFallbackTimer = null;
-          clearTimeout(this._endCallTimer);
-        }
-      });
-    }
-
-    if (msg.toolCall && Array.isArray(msg.toolCall.functionCalls)) {
-      this._resetActivityTimer();
-      this._flushUserTranscriptOnly();
-      const functionResponses = [];
-      for (const fc of msg.toolCall.functionCalls) {
-        if (this._cancelledToolIds.has(fc.id)) continue;
-        const toolResult = this.executeToolCall(fc.name, fc.args || {}, fc.id);
-        functionResponses.push({
-          name: fc.name,
-          id: fc.id,
-          response: { result: toolResult }
-        });
-      }
-      if (functionResponses.length > 0 && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
-      }
-    }
-
-    if (msg.serverContent) {
-      const sc = msg.serverContent;
-      if (sc.interrupted) {
-        this.interruptPlayback();
-        this._flushTurnTranscripts({ interrupted: true });
-      }
-      if (sc.inputTranscription && sc.inputTranscription.text) {
-        this._resetActivityTimer();
-        this._inputTranscriptBuf += sc.inputTranscription.text;
-        if (typeof HoldOnVoiceEngine !== 'undefined') {
-          HoldOnVoiceEngine.updateLiveCallHud('interim', this._inputTranscriptBuf);
-        }
-      }
-      if (sc.outputTranscription && sc.outputTranscription.text) {
-        this._resetActivityTimer();
-        this._outputTranscriptBuf += sc.outputTranscription.text;
-        if (typeof FloatingAIOrb !== 'undefined' && FloatingAIOrb.state === 'SPEAKING') {
-          FloatingAIOrb.setCapsuleText(FloatingAIOrb.formatSpeakingSubtitle(this._outputTranscriptBuf));
-        }
-        if (typeof HoldOnVoiceEngine !== 'undefined') {
-          HoldOnVoiceEngine.updateLiveCallHud('speaking', this._outputTranscriptBuf);
-        }
-      }
-      if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
-        this._resetActivityTimer();
-        this._flushUserTranscriptOnly();
-        for (const part of sc.modelTurn.parts) {
-          if (part && part.inlineData && part.inlineData.data) {
-            this.enqueuePcm24k(part.inlineData.data);
-          }
-        }
-      }
-      if (sc.turnComplete) {
-        this._flushTurnTranscripts({ interrupted: false });
-        this._maybeCompletePendingEndCall();
-      }
-    }
-  },
-
-  async start() {
-    if (this.isActive || this.isConnecting) {
-      this.stop('restart');
-    }
-    const gen = ++this._sessionGen;
-    this.isConnecting = true;
-    this.isActive = false;
-    this.isSetupComplete = false;
-    this._startedAt = 0;
-    this._inputTranscriptBuf = '';
-    this._outputTranscriptBuf = '';
-    this._turnMcpActions = [];
-    this._cancelledToolIds.clear();
-    this._pendingEndCall = false;
-    this._pendingEndCallId = null;
-    this.unlockPlaybackSync();
-
-    try {
-      const apiBase = (typeof HoldOnMemoryEngine !== 'undefined')
-        ? HoldOnMemoryEngine.getApiBase()
-        : ((window.location && /^https?:$/i.test(window.location.protocol)) ? '' : 'http://localhost:3000');
-      if (typeof HoldOnAuth !== 'undefined' && typeof HoldOnAuth.ensureSessionForUser === 'function' && typeof currentActiveUser !== 'undefined' && currentActiveUser) {
-        await HoldOnAuth.ensureSessionForUser(currentActiveUser);
-      }
-      if (gen !== this._sessionGen) return false;
-
-      const headers = (typeof HoldOnMemoryEngine !== 'undefined' && typeof HoldOnMemoryEngine.getUserHeaders === 'function')
-        ? HoldOnMemoryEngine.getUserHeaders()
-        : { 'Content-Type': 'application/json' };
-
-      const tokRes = await fetch(`${apiBase}/api/live/token`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers,
-        body: JSON.stringify({ model: 'gemini-4-live' })
-      });
-      if (gen !== this._sessionGen) return false;
-      if (!tokRes.ok) throw new Error(`Token HTTP ${tokRes.status}`);
-      const tokData = await tokRes.json();
-      if (gen !== this._sessionGen) return false;
-      if (!tokData || !tokData.success || !tokData.wsUrl) {
-        throw new Error((tokData && tokData.error) || 'Failed to provision live token');
-      }
-
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error('Microphone API unavailable');
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
-      });
-      if (gen !== this._sessionGen) {
-        try { stream.getTracks().forEach(t => t.stop()); } catch (e) {}
-        return false;
-      }
-      this._micStream = stream;
-
-      const isMale = (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.neuralGender === 'male');
-      const voiceName = isMale ? 'Puck' : 'Kore';
-      const setupOk = await new Promise((resolve) => {
-        if (gen !== this._sessionGen) {
-          resolve(false);
-          return;
-        }
-        let settled = false;
-        const done = (ok) => {
-          if (!settled) {
-            settled = true;
-            this._resolveSetupWait = null;
-            clearTimeout(this._connTimeout);
-            this._connTimeout = null;
-            resolve(ok);
-          }
-        };
-        this._resolveSetupWait = done;
-        clearTimeout(this._connTimeout);
-        this._connTimeout = setTimeout(() => done(false), 8500);
-
-        const ws = new WebSocket(tokData.wsUrl);
-        try { ws.binaryType = 'arraybuffer'; } catch (e) {}
-        this._ws = ws;
-
-        ws.onopen = () => {
-          if (gen !== this._sessionGen || this._ws !== ws) {
-            try { ws.close(); } catch (e) {}
-            done(false);
+            ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
             return;
           }
-          this._resetActivityTimer();
-          const setupPayload = {
-            setup: {
-              model: `models/${tokData.model || 'gemini-4-live'}`,
-              generationConfig: {
-                responseModalities: ['AUDIO'],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName }
-                  }
-                }
-              },
-              realtimeInputConfig: {
-                automaticActivityDetection: {
-                  startOfSpeechSensitivity: 'START_SENSITIVITY_LOW',
-                  endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
-                  prefixPaddingMs: 200,
-                  silenceDurationMs: 600
-                }
-              },
-              systemInstruction: { parts: [{ text: this.buildSystemInstruction() }] },
-              tools: this.getToolDeclarations(),
-              contextWindowCompression: {
-                triggerTokens: '16000',
-                slidingWindow: { targetTokens: '8000' }
-              },
-              inputAudioTranscription: {},
-              outputAudioTranscription: {}
-            }
-          };
-          ws.send(JSON.stringify(setupPayload));
-        };
-
-        ws.onmessage = (event) => {
-          if (gen !== this._sessionGen || this._ws !== ws) return;
-          if (typeof Blob !== 'undefined' && event.data instanceof Blob) {
-            this._blobDecodeQueue = this._blobDecodeQueue.then(async () => {
-              if (gen !== this._sessionGen || this._ws !== ws) return;
-              try {
-                const txt = await event.data.text();
-                this._handleServerMessage(txt, ws, gen);
-              } catch (err) {
-                console.warn('Gemini Live Blob decode error:', err);
-              }
-            });
-            return;
+          const sc = msg.serverContent || {};
+          if (sc.inputTranscription && sc.inputTranscription.text) {
+            transcript = String(sc.inputTranscription.text);
           }
-          const rawText = this._decodeWsPayloadText(event.data);
-          if (rawText) {
-            this._handleServerMessage(rawText, ws, gen);
+          if (sc.turnComplete || (sc.inputTranscription && sc.inputTranscription.text && !sc.interimInputTranscription)) {
+            finish(transcript);
           }
-        };
-
-        ws.onerror = (ev) => {
-          if (gen !== this._sessionGen || this._ws !== ws) return;
-          console.warn('Gemini Live WebSocket error', ev && ev.message ? ev.message : '');
-          done(false);
-        };
-
-        ws.onclose = (ev) => {
-          if (gen !== this._sessionGen || this._ws !== ws) return;
-          if (ev && ev.code && ev.code !== 1000) {
-            console.warn(`Gemini Live WS closed: code=${ev.code}, reason=${ev.reason || ''}`);
-          }
-          if (!this.isSetupComplete) {
-            done(false);
-          } else if (this.isActive) {
-            this.stop('ws_close');
-          }
-        };
-      });
-
-      if (gen !== this._sessionGen || !setupOk) {
-        if (gen === this._sessionGen) this.stop('connect_failed');
-        return false;
-      }
-
-      clearInterval(this._idleTimer);
-      this._idleTimer = setInterval(() => {
-        if (!this.isActive || gen !== this._sessionGen) return;
-        if ((Date.now() - this._lastActivityMs) > this.IDLE_TIMEOUT_MS) {
-          if (typeof showSafetyBanner === 'function') {
-            showSafetyBanner('長時間無語音互動，已自動掛斷 Gemini Live 以節省額度', 'info');
-          }
-          if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.setHandsFreeMode(false);
-          else this.stop('idle_timeout');
-        }
-      }, 5000);
-
-      clearTimeout(this._maxSessionTimer);
-      this._maxSessionTimer = setTimeout(() => {
-        if (this.isActive && gen === this._sessionGen) {
-          if (typeof showSafetyBanner === 'function') {
-            showSafetyBanner('已達單次通話安全上限 (12 分鐘)，已自動結束連線', 'info');
-          }
-          if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.setHandsFreeMode(false);
-          else this.stop('max_duration');
-        }
-      }, this.MAX_SESSION_MS);
-
-      return true;
-    } catch (err) {
-      console.warn('Gemini Live start fallback:', err);
-      if (gen === this._sessionGen) this.stop('start_error');
-      return false;
-    }
-  },
-
-  stop(reason = 'user') {
-    this._sessionGen++;
-    if (this._resolveSetupWait) {
-      const fn = this._resolveSetupWait;
-      this._resolveSetupWait = null;
-      try { fn(false); } catch (e) {}
-    }
-    clearTimeout(this._connTimeout);
-    clearInterval(this._hudTimer);
-    clearInterval(this._idleTimer);
-    clearTimeout(this._maxSessionTimer);
-    clearTimeout(this._endCallTimer);
-    clearTimeout(this._pendingEndCallFallbackTimer);
-    this._connTimeout = null;
-    this._hudTimer = null;
-    this._idleTimer = null;
-    this._maxSessionTimer = null;
-    this._endCallTimer = null;
-    this._pendingEndCallFallbackTimer = null;
-    this._pendingEndCall = false;
-    this._pendingEndCallId = null;
-
-    this.isConnecting = false;
-    this.isSetupComplete = false;
-    const wasActive = this.isActive;
-    const startedAt = this._startedAt;
-    this._startedAt = 0;
-    this.isActive = false;
-
-    if (wasActive && startedAt > 0 && typeof fetch === 'function') {
-      try {
-        const durSec = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
-        const apiBase = (typeof HoldOnMemoryEngine !== 'undefined')
-          ? HoldOnMemoryEngine.getApiBase()
-          : ((typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) ? '' : 'http://localhost:3000');
-        const headers = (typeof HoldOnMemoryEngine !== 'undefined' && typeof HoldOnMemoryEngine.getUserHeaders === 'function')
-          ? HoldOnMemoryEngine.getUserHeaders()
-          : { 'Content-Type': 'application/json' };
-        fetch(`${apiBase}/api/live/session-end`, {
-          method: 'POST',
-          keepalive: true,
-          credentials: 'same-origin',
-          headers,
-          body: JSON.stringify({ durationSec: durSec })
-        }).catch(() => {});
-      } catch (e) {}
-    }
-
-    this._flushTurnTranscripts();
-    this.interruptPlayback();
-
-    const wsRef = this._ws;
-    this._ws = null;
-    if (wsRef) {
-      try {
-        if (wsRef.readyState === WebSocket.OPEN) {
-          try { wsRef.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); } catch (e) {}
-        }
-        wsRef.onopen = null;
-        wsRef.onmessage = null;
-        wsRef.onerror = null;
-        wsRef.onclose = null;
-        wsRef.close();
-      } catch (e) {}
-    }
-
-    this._stopMicNodes();
-
-    if (typeof HoldOnVoiceEngine !== 'undefined' && reason !== 'connect_failed' && reason !== 'start_error' && reason !== 'restart') {
-      if (HoldOnVoiceEngine.handsFreeMode && wasActive) {
-        HoldOnVoiceEngine.handsFreeMode = false;
-        HoldOnVoiceEngine.updateHandsFreeUI();
-        HoldOnVoiceEngine.updateLiveCallHud('idle');
-      }
-    }
-    if (typeof FloatingAIOrb !== 'undefined') {
-      FloatingAIOrb.setAudioLevel(0);
-      if (wasActive || (reason !== 'connect_failed' && reason !== 'restart')) FloatingAIOrb.setState('IDLE');
-    }
+        } catch (e) {}
+      };
+      ws.onerror = () => finish('');
+      ws.onclose = () => finish(transcript);
+    });
   }
 };
 
@@ -27510,9 +26456,6 @@ const HoldOnAiCoach = {
     this.updateBarSpeech(`「${prompt}」`);
     this.appendMessage('coach', prompt);
 
-    if (typeof HoldOnGeminiLiveEngine !== 'undefined' && (HoldOnGeminiLiveEngine.isActive || HoldOnGeminiLiveEngine.isConnecting)) {
-      return;
-    }
     HoldOnVoiceEngine.speak(prompt, () => {
       HoldOnVoiceEngine.startListening();
     });
@@ -28336,6 +27279,84 @@ const HoldOnAiCoach = {
       }
     }
 
+    // Phase 2 Fast-Track: check Layer-0 safety bypass + user_utterance_cache / deterministic rules (0 LLM calls!)
+    if (!hasActivePendingFast) {
+      try {
+        const ftApiBase = (typeof HoldOnMemoryEngine !== 'undefined') ? HoldOnMemoryEngine.getApiBase() : ((window.location && /^https?:$/i.test(window.location.protocol)) ? '' : 'http://localhost:3000');
+        const ftHeaders = (typeof HoldOnMemoryEngine !== 'undefined' && typeof HoldOnMemoryEngine.getUserHeaders === 'function')
+          ? HoldOnMemoryEngine.getUserHeaders()
+          : { 'Content-Type': 'application/json' };
+        const ftCtx = {
+          workout: wStateFast,
+          savedRoutines: (typeof userRoutines !== 'undefined' && Array.isArray(userRoutines)) ? userRoutines.slice(0, 6) : []
+        };
+        const ftCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const ftTimer = ftCtrl ? setTimeout(() => ftCtrl.abort(), 1200) : null;
+        const ftResp = await fetch(`${ftApiBase}/api/coach/fast-track`, {
+          method: 'POST',
+          headers: ftHeaders,
+          body: JSON.stringify({ message: text, context: ftCtx }),
+          signal: ftCtrl ? ftCtrl.signal : undefined
+        });
+        if (ftTimer) clearTimeout(ftTimer);
+        if (ftResp && ftResp.ok) {
+          const ftData = await ftResp.json();
+          if (ftData && ftData.usageGuard && typeof HoldOnVoiceEngine !== 'undefined') {
+            HoldOnVoiceEngine.textOnlyMode = Boolean(ftData.usageGuard.textOnlyMode);
+          }
+          if (ftData && ftData.matched) {
+            if (typeof HoldOnVoiceEngine !== 'undefined') HoldOnVoiceEngine.playConfirmChime();
+            safeVibrate(20);
+            if (ftData.toolName === 'local_rest_timer' && ftData.payload && ftData.payload.seconds && typeof startRestTimer === 'function') {
+              startRestTimer(Number(ftData.payload.seconds));
+            }
+            const undoTok = ftData.undoToken || '';
+            const cardId = 'ft-undo-' + Date.now();
+            const cardHtml = `
+              <div id="${cardId}" style="margin-top:6px;padding:10px 12px;border-radius:12px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                <div style="min-width:0;">
+                  <div style="font-size:0.78rem;font-weight:700;color:#6ee7b7;">${ftData.cardTitle || '快速紀錄完成'}${ftData.cacheHit ? ' · 習慣快取' : ''}</div>
+                  <div style="font-size:0.75rem;color:#e2e8f0;margin-top:2px;">${ftData.cardSummary || ''}</div>
+                </div>
+                ${undoTok ? `<button type="button" onclick="HoldOnAiCoach.undoFastTrack('${undoTok}', '${cardId}', '${ftData.toolName || ''}')" style="flex-shrink:0;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.22);background:rgba(15,23,42,0.7);color:#f8fafc;font-size:0.72rem;font-weight:700;cursor:pointer;">撤銷 (<span id="${cardId}-sec">5</span>s)</button>` : ''}
+              </div>
+            `;
+            const replyTxt = ftData.cardSummary || ftData.cardTitle || '已快速完成紀錄';
+            this.finalizeThinkingMessage(traceIdx, replyTxt, {
+              mcpTitle: ftData.cardTitle || '快軌完成 (0 LLM)',
+              mcpAction: `${ftData.elapsedMs || 0}ms · ${ftData.cacheHit ? '快取命中' : '規則直寫'}`,
+              customHtml: cardHtml,
+              traceSteps: [{ roleKey: 'supervisor', agentLabel: '快軌直寫', text: `0 LLM 呼叫 · ${ftData.elapsedMs || 0}ms 完成寫庫` }],
+              ragCitation: ''
+            });
+            if (undoTok) {
+              let left = 5;
+              const iv = setInterval(() => {
+                left--;
+                const secEl = document.getElementById(`${cardId}-sec`);
+                if (!secEl) { clearInterval(iv); return; }
+                if (left <= 0) {
+                  clearInterval(iv);
+                  const btn = secEl.closest('button');
+                  if (btn) btn.remove();
+                } else {
+                  secEl.innerText = String(left);
+                }
+              }, 1000);
+            }
+            if (typeof useCoachStore !== 'undefined') {
+              useCoachStore.getState().completeTraceAndSync({ status: 'ok', serverPersisted: true, mcpWriteSuccess: true });
+            }
+            if (typeof FloatingAIOrb !== 'undefined' && FloatingAIOrb.state === 'SINGLE_THINKING') {
+              FloatingAIOrb.setState('IDLE');
+            }
+            this.isProcessing = false;
+            return;
+          }
+        }
+      } catch (e) {}
+    }
+
     // Step 0 & Layer 0 in parallel: fetch user context & semantic routing simultaneously!
     let memCtx = { memories: [], snapshots: [], summaryText: '' };
     const fetchCtxPromise = (typeof HoldOnMemoryEngine !== 'undefined')
@@ -28580,10 +27601,19 @@ const HoldOnAiCoach = {
 
           try {
             let streamMeta = {};
+            const useStreamTts = (typeof HoldOnVoiceEngine !== 'undefined' && !HoldOnVoiceEngine.voiceMuted && !HoldOnVoiceEngine.textOnlyMode);
+            if (useStreamTts) {
+              // Phase 3: Instant 0.3-0.5s coach filler clip masks slow-track wait time
+              HoldOnVoiceEngine.playCoachFiller();
+            }
+            let streamTtsSeq = null;
             const ollamaRes = await this.runOllamaChatStream(
               text, routing, memCtx, priorMsgs, agentBriefs, lockedPrescription,
               (metaPayload) => {
                 streamMeta = metaPayload || {};
+                if (typeof HoldOnVoiceEngine !== 'undefined' && streamMeta.textOnlyMode !== undefined) {
+                  HoldOnVoiceEngine.textOnlyMode = Boolean(streamMeta.textOnlyMode);
+                }
                 const collabMeta = streamMeta.collaborationMeta || {};
                 const mcpTele = streamMeta.mcpTelemetry || collabMeta.mcpTelemetry;
                 if (mcpTele && mcpTele.protocol) {
@@ -28609,6 +27639,12 @@ const HoldOnAiCoach = {
               },
               (token) => {
                 this.appendStreamToken(traceIdx, token);
+                if (typeof HoldOnVoiceEngine !== 'undefined' && !HoldOnVoiceEngine.voiceMuted && !HoldOnVoiceEngine.textOnlyMode) {
+                  if (streamTtsSeq === null) {
+                    streamTtsSeq = HoldOnVoiceEngine.beginStreamSpeech((streamMeta && streamMeta.outputLang) || null);
+                  }
+                  HoldOnVoiceEngine.enqueueStreamToken(token, streamTtsSeq);
+                }
               }
             ).catch(async () => {
               const fbRes = await this.runOllamaChatFallback(text, routing, memCtx, priorMsgs, agentBriefs, lockedPrescription);
@@ -28650,7 +27686,18 @@ const HoldOnAiCoach = {
                 : (ollamaRes.mcpPrescription ? `${ollamaRes.mcpPrescription.exerciseName} ${ollamaRes.mcpPrescription.targetWeight}kg × ${ollamaRes.mcpPrescription.sets || 3}組 ✓` : undefined),
               ragCitation: '私人教練'
             });
-            HoldOnVoiceEngine.speak(ollamaRes.reply, null, ollamaRes.outputLang || null);
+            if (typeof HoldOnVoiceEngine !== 'undefined') {
+              if (ollamaRes.textOnlyMode !== undefined) {
+                HoldOnVoiceEngine.textOnlyMode = Boolean(ollamaRes.textOnlyMode);
+              }
+              if (HoldOnVoiceEngine.textOnlyMode) {
+                HoldOnVoiceEngine.playConfirmChime();
+              } else if (streamTtsSeq !== null) {
+                HoldOnVoiceEngine.flushStreamSpeech(ollamaRes.reply, streamTtsSeq);
+              } else {
+                HoldOnVoiceEngine.speak(ollamaRes.reply, null, ollamaRes.outputLang || null);
+              }
+            }
             logCoachReply(ollamaRes.reply, agentRoleLabel);
           } catch (e) {
             // Dynamic data-grounded offline synthesis using actual Specialist briefs
@@ -30579,6 +29626,34 @@ const HoldOnAiCoach = {
     };
   },
 
+  async undoFastTrack(undoToken, cardId, toolName = '') {
+    try {
+      const apiBase = (typeof HoldOnMemoryEngine !== 'undefined') ? HoldOnMemoryEngine.getApiBase() : ((window.location && /^https?:$/i.test(window.location.protocol)) ? '' : 'http://localhost:3000');
+      const headers = (typeof HoldOnMemoryEngine !== 'undefined' && typeof HoldOnMemoryEngine.getUserHeaders === 'function')
+        ? HoldOnMemoryEngine.getUserHeaders()
+        : { 'Content-Type': 'application/json' };
+      const r = await fetch(`${apiBase}/api/coach/undo`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ undoToken })
+      });
+      const data = await r.json();
+      const cardEl = document.getElementById(cardId);
+      if (data && data.success) {
+        if (toolName === 'local_rest_timer' && typeof stopRestTimer === 'function') stopRestTimer();
+        if (cardEl) {
+          cardEl.style.background = 'rgba(148,163,184,0.14)';
+          cardEl.style.borderColor = 'rgba(148,163,184,0.3)';
+          cardEl.innerHTML = `<span style="font-size:0.75rem;color:#cbd5e1;">${data.message || '已撤銷剛剛的紀錄 ✓'}</span>`;
+        }
+        safeVibrate(15);
+      } else if (cardEl) {
+        const btn = cardEl.querySelector('button');
+        if (btn) btn.remove();
+      }
+    } catch (e) {}
+  },
+
   applyServerStructuredCoachActions(ollamaRes = {}, streamMeta = {}, routing = null) {
     try {
       const uid = getCurrentUserId();
@@ -31662,9 +30737,7 @@ const FloatingAIOrb = {
         if (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.unlockAudioSync === 'function') {
           HoldOnVoiceEngine.unlockAudioSync();
         }
-        if (typeof HoldOnGeminiLiveEngine !== 'undefined' && HoldOnGeminiLiveEngine.isActive && HoldOnGeminiLiveEngine.isModelSpeaking) {
-          HoldOnGeminiLiveEngine.interruptPlayback();
-        } else if (this.state === 'SPEAKING' || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.isSpeaking)) {
+        if (this.state === 'SPEAKING' || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.isSpeaking)) {
           HoldOnVoiceEngine.stopSpeaking();
           if (HoldOnVoiceEngine.handsFreeMode) HoldOnVoiceEngine._resumeLiveCallIfNeeded(120);
         } else {
@@ -31772,6 +30845,10 @@ const FloatingAIOrb = {
     if (typeof HoldOnVoiceEngine !== 'undefined' && typeof HoldOnVoiceEngine.unlockAudioSync === 'function') {
       HoldOnVoiceEngine.unlockAudioSync();
     }
+    // Immediately interrupt active TTS / filler if user taps the orb while coach is speaking
+    if (this.state === 'SPEAKING' || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.isSpeaking)) {
+      HoldOnVoiceEngine.stopSpeaking();
+    }
 
     this._activePointerId = e.pointerId;
     try { this.hitEl.setPointerCapture(e.pointerId); } catch (_) {}
@@ -31790,7 +30867,7 @@ const FloatingAIOrb = {
     if (this._holdTimer) clearTimeout(this._holdTimer);
     this._holdTimer = setTimeout(() => {
       if (this._activePointerId === null || this._isDragging || this._maxMoveDist >= this.DRAG_THRESHOLD_PX) return;
-      // b) Long-press (>= 420ms & displacement < 8px) -> toggle Gemini 4 Live full-duplex voice mode
+      // b) Long-press (>= 420ms & displacement < 8px) -> toggle VAD streaming STT hands-free mode
       this._isHoldTriggeredLive = true;
       safeVibrate([25, 35, 25]);
       if (typeof HoldOnVoiceEngine !== 'undefined') {
@@ -31878,10 +30955,7 @@ const FloatingAIOrb = {
 
     // c) Short Tap (displacement < 8px and long-press did not fire)
     if (this._maxMoveDist < this.DRAG_THRESHOLD_PX) {
-      if (typeof HoldOnGeminiLiveEngine !== 'undefined' && HoldOnGeminiLiveEngine.isActive && HoldOnGeminiLiveEngine.isModelSpeaking) {
-        safeVibrate(15);
-        HoldOnGeminiLiveEngine.interruptPlayback();
-      } else if (this.state === 'SPEAKING' || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.isSpeaking)) {
+      if (this.state === 'SPEAKING' || (typeof HoldOnVoiceEngine !== 'undefined' && HoldOnVoiceEngine.isSpeaking)) {
         safeVibrate(15);
         HoldOnVoiceEngine.stopSpeaking();
         if (HoldOnVoiceEngine.handsFreeMode) {
@@ -32372,15 +31446,12 @@ const FloatingAIOrb = {
 
   showTransientNotice(text, type = 'info') {
     const clean = this.formatSpeakingSubtitle(text);
-    const isLiveSession = (typeof HoldOnGeminiLiveEngine !== 'undefined' && HoldOnGeminiLiveEngine.isActive);
-    if (isLiveSession || this.state === 'LISTENING' || this.state === 'SPEAKING') {
+    if (this.state === 'LISTENING' || this.state === 'SPEAKING') {
       this.setCapsuleText(clean);
       if (this._transientTimer) clearTimeout(this._transientTimer);
       this._transientTimer = setTimeout(() => {
-        if (typeof HoldOnGeminiLiveEngine !== 'undefined' && HoldOnGeminiLiveEngine.isActive) {
-          this.setCapsuleText(this.state === 'SPEAKING'
-            ? this.formatSpeakingSubtitle(HoldOnGeminiLiveEngine._outputTranscriptBuf || 'Live 語音回覆中...')
-            : 'Live 語音教練聆聽中...');
+        if (this.state === 'LISTENING') {
+          this.setCapsuleText('語音聆聽中...');
         }
       }, 3200);
       return;

@@ -64,9 +64,10 @@ export default async function handler(req, res) {
 
       res.setHeader('Content-Type', 'audio/mpeg');
       res.setHeader('Content-Length', String(audioBuffer.length));
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Cache-Control', 'public, max-age=604800');
       res.setHeader('X-Neural-Voice', voiceId);
       res.setHeader('X-Neural-Lang', langKey);
+      res.setHeader('X-TTS-Engine', 'edge-neural');
       return res.status(200).send(audioBuffer);
     } finally {
       try {

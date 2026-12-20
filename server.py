@@ -45,7 +45,7 @@ try:
 except Exception:
     _opencc_tw = None
 
-PORT = 3000
+PORT = int(os.environ.get('PORT', '3000'))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE_DIR = os.path.join(BASE_DIR, '_tts_cache')
 DB_PATH = os.path.join(BASE_DIR, 'holdon_coach.db')
@@ -77,19 +77,19 @@ def load_env_file(env_path: str):
 load_env_file(os.path.join(BASE_DIR, '.env'))
 OLLAMA_BASE_URL = os.environ.get('OLLAMA_BASE_URL', 'http://127.0.0.1:11434')
 
-# Locked Display Name <-> Voice ID Mapping
+# Locked Display Name <-> Voice ID Mapping (preserves Qiao/Wil/Kiki/Rocky/Jennifer/Aiden; aliases 阿清 -> 琪琪)
 COACH_PERSONAS = {
     'zh': {
-        'female': {'displayName': '小喬', 'voiceId': 'Qiao'},
-        'male': {'displayName': '阿威', 'voiceId': 'Wil'}
+        'female': {'displayName': '小喬', 'voiceId': 'Qiao', 'personaStyle': '溫潤親切、直接俐落的專業女教練'},
+        'male': {'displayName': '阿威', 'voiceId': 'Wil', 'personaStyle': '陽光沉穩、鼓勵帶節奏的男教練'}
     },
     'yue': {
-        'female': {'displayName': '琪琪', 'voiceId': 'Kiki'},
-        'male': {'displayName': '阿強', 'voiceId': 'Rocky'}
+        'female': {'displayName': '琪琪', 'voiceId': 'Kiki', 'personaStyle': '爽快貼地、關心安全嘅粵語女教練'},
+        'male': {'displayName': '阿強', 'voiceId': 'Rocky', 'personaStyle': '紮實可靠、像兄弟一樣提醒動作的粵語男教練'}
     },
     'en': {
-        'female': {'displayName': 'Jennifer', 'voiceId': 'Jennifer'},
-        'male': {'displayName': 'Aiden', 'voiceId': 'Aiden'}
+        'female': {'displayName': 'Jennifer', 'voiceId': 'Jennifer', 'personaStyle': 'Warm, sharp, encouraging hypertrophy coach'},
+        'male': {'displayName': 'Aiden', 'voiceId': 'Aiden', 'personaStyle': 'Grounded, upbeat, direct strength coach'}
     }
 }
 
@@ -114,8 +114,12 @@ NEURAL_VOICES = {
     }
 }
 
-DEFAULT_QWEN_OMNI_MODEL = os.environ.get('QWEN_OMNI_MODEL', 'qwen3.5-omni-plus')
+DEFAULT_TTS_MODEL = os.environ.get('DASHSCOPE_TTS_MODEL', 'qwen-audio-3.1-tts-next')
 DEFAULT_DASHSCOPE_BASE_URL = os.environ.get('DASHSCOPE_BASE_URL', 'https://dashscope.aliyuncs.com/compatible-mode/v1')
+DEFAULT_GEMINI_CHAT_MODEL = os.environ.get('GEMINI_CHAT_MODEL', 'gemini-3.5-flash-lite')
+DEFAULT_GEMINI_STT_MODEL = os.environ.get('GEMINI_STT_MODEL', 'gemini-3.5-transcribe-live')
+DEFAULT_GEMINI_DECISION_MODEL = os.environ.get('GEMINI_DECISION_MODEL', 'gemini-decision-1')
+DEFAULT_USER_MONTHLY_TOKEN_SOFT_CAP = 500000
 
 
 def normalize_output_lang(raw_lang: str) -> str:
@@ -131,7 +135,7 @@ def resolve_coach_persona(raw_lang: str, raw_gender: str, coach_persona: str = '
     persona_str = str(coach_persona or '').strip()
     if persona_str in ('阿強', '阿强', 'Rocky', 'rocky'):
         lang_key, gender_key = 'yue', 'male'
-    elif persona_str in ('琪琪', 'Kiki', 'kiki'):
+    elif persona_str in ('琪琪', '阿清', 'Kiki', 'kiki'):
         lang_key, gender_key = 'yue', 'female'
     elif persona_str in ('小喬', '小乔', 'Qiao', 'qiao'):
         lang_key, gender_key = 'zh', 'female'
@@ -147,6 +151,11 @@ def resolve_coach_persona(raw_lang: str, raw_gender: str, coach_persona: str = '
     persona = COACH_PERSONAS[lang_key][gender_key]
     fallback_voice = NEURAL_VOICES[lang_key][gender_key]
     return lang_key, gender_key, persona['displayName'], persona['voiceId'], fallback_voice
+
+
+def get_coach_persona_style(raw_lang: str, raw_gender: str, coach_persona: str = '') -> str:
+    lang_key, gender_key, _, _, _ = resolve_coach_persona(raw_lang, raw_gender, coach_persona=coach_persona)
+    return COACH_PERSONAS[lang_key][gender_key].get('personaStyle', '親切直接、像真人站在旁邊的專業健身教練')
 
 
 def resolve_qwen_voice(raw_lang: str, raw_gender: str):
@@ -521,6 +530,38 @@ def init_db():
             )
         """)
         cur.execute("CREATE INDEX IF NOT EXISTS idx_workouts_user_date ON user_workouts(user_id, date_str)")
+
+        # Phase 1: Per-user API usage logs & monthly soft-cap tracking
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS api_usage_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                usage_month TEXT NOT NULL,
+                stage TEXT NOT NULL,
+                model TEXT NOT NULL,
+                input_tokens INTEGER DEFAULT 0,
+                output_tokens INTEGER DEFAULT 0,
+                latency_ms REAL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_usage_user_month ON api_usage_logs(user_id, usage_month)")
+
+        # Phase 2: Fast-track per-user utterance intent cache (never stores risk/pain phrases)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS user_utterance_cache (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                normalized_text TEXT NOT NULL,
+                intent_type TEXT NOT NULL,
+                tool_name TEXT NOT NULL,
+                payload_json TEXT NOT NULL DEFAULT '{}',
+                hit_count INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL,
+                UNIQUE(user_id, normalized_text)
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_utterance_cache_user_text ON user_utterance_cache(user_id, normalized_text)")
         conn.commit()
     finally:
         conn.close()
@@ -1214,13 +1255,14 @@ def insert_user_meal(user_id: str, date_str: str, meal_name: str, calories: floa
             "INSERT INTO user_meals (user_id, date_str, meal_name, calories, protein, carbs, fat, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (user_id, d_str, m_name, cal_v, prot_v, carb_v, fat_v, ts)
         )
-        conn.execute(
+        dl_cur = conn.execute(
             "INSERT INTO diet_logs (user_id, record_date, meal_name, calories, protein, carbs, fat, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (user_id, d_str, m_name, cal_v, prot_v, carb_v, fat_v, source or 'manual', ts)
         )
         conn.commit()
         return {
             'id': cur.lastrowid,
+            'dietLogId': dl_cur.lastrowid,
             'userId': user_id,
             'dateStr': d_str,
             'mealName': m_name,
@@ -1389,9 +1431,11 @@ def upsert_workout_exercise(
                 return {'id': ex_wl['id'], 'userId': user_id, 'dateStr': d_str, 'exerciseId': exercise_id, 'exerciseName': exercise_name, 'weightKg': w_val, 'sets': s_val, 'repsMin': rmin_val, 'repsMax': rmax_val, 'replacedExerciseId': replaced_exercise_id, 'updatedAt': ts}
 
         existing = conn.execute(
-            "SELECT id FROM user_workouts WHERE user_id = ? AND date_str = ? AND exercise_id = ? ORDER BY id DESC LIMIT 1",
+            "SELECT * FROM user_workouts WHERE user_id = ? AND date_str = ? AND exercise_id = ? ORDER BY id DESC LIMIT 1",
             (user_id, d_str, exercise_id)
         ).fetchone()
+        was_insert = existing is None
+        prev_snapshot = dict(existing) if existing is not None else None
         if existing:
             conn.execute("""
                 UPDATE user_workouts
@@ -1408,10 +1452,12 @@ def upsert_workout_exercise(
             row_id = cur.lastrowid
 
         ex_wl = conn.execute(
-            "SELECT id FROM workout_logs WHERE user_id = ? AND record_date = ? AND exercise_id = ? ORDER BY id DESC LIMIT 1",
+            "SELECT * FROM workout_logs WHERE user_id = ? AND record_date = ? AND exercise_id = ? ORDER BY id DESC LIMIT 1",
             (user_id, d_str, exercise_id)
         ).fetchone()
+        prev_wl_snapshot = dict(ex_wl) if ex_wl is not None else None
         if ex_wl:
+            wl_row_id = ex_wl['id']
             conn.execute("""
                 UPDATE workout_logs
                 SET exercise_name = ?, weight_kg = ?, sets = ?, reps_min = ?, reps_max = ?,
@@ -1419,16 +1465,23 @@ def upsert_workout_exercise(
                     sets_json = CASE WHEN ? != '[]' THEN ? ELSE sets_json END,
                     status = ?, replaced_exercise_id = ?, updated_at = ?
                 WHERE id = ? AND user_id = ?
-            """, (exercise_name, w_val, s_val, rmin_val, rmax_val, routine_name or '', sets_json_str, sets_json_str, status or 'active', replaced_exercise_id or '', ts, ex_wl['id'], user_id))
+            """, (exercise_name, w_val, s_val, rmin_val, rmax_val, routine_name or '', sets_json_str, sets_json_str, status or 'active', replaced_exercise_id or '', ts, wl_row_id, user_id))
         else:
-            conn.execute("""
+            wl_cur = conn.execute("""
                 INSERT INTO workout_logs (user_id, record_date, routine_name, exercise_id, exercise_name, weight_kg, sets, reps_min, reps_max, sets_json, status, replaced_exercise_id, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (user_id, d_str, routine_name or '', exercise_id, exercise_name, w_val, s_val, rmin_val, rmax_val, sets_json_str, status or 'active', replaced_exercise_id or '', ts))
+            wl_row_id = wl_cur.lastrowid
 
         conn.commit()
         return {
             'id': row_id,
+            'workoutLogId': wl_row_id,
+            'wasInsert': was_insert,
+            'previousSnapshot': {
+                'user_workouts': prev_snapshot,
+                'workout_logs': prev_wl_snapshot,
+            },
             'userId': user_id,
             'dateStr': d_str,
             'routineName': routine_name or '',
@@ -1824,43 +1877,360 @@ def get_gemini_api_key() -> str:
     return os.environ.get('GEMINI_API_KEY', '').strip()
 
 
-ALLOWED_GEMINI_LIVE_MODELS = {'gemini-4-live'}
+def get_gemini_stt_model() -> str:
+    return (os.environ.get('GEMINI_STT_MODEL', '') or DEFAULT_GEMINI_STT_MODEL).strip()
 
 
-def create_gemini_live_ephemeral_token(model: str = 'gemini-4-live', user_id: str = '') -> dict:
-    """Provision a short-lived single-session Gemini Live API ephemeral token without exposing GEMINI_API_KEY."""
+def get_gemini_decision_model() -> str:
+    return (os.environ.get('GEMINI_DECISION_MODEL', '') or DEFAULT_GEMINI_DECISION_MODEL).strip()
+
+
+def get_gemini_chat_model() -> str:
+    return (os.environ.get('GEMINI_CHAT_MODEL', '') or DEFAULT_GEMINI_CHAT_MODEL).strip()
+
+
+def get_user_monthly_token_soft_cap() -> int:
+    return _env_int('USER_MONTHLY_TOKEN_SOFT_CAP', DEFAULT_USER_MONTHLY_TOKEN_SOFT_CAP)
+
+
+def log_api_usage(user_id: str, stage: str, model: str, input_tokens: int = 0, output_tokens: int = 0, latency_ms: float = 0.0):
+    try:
+        uid = str(user_id or 'system').strip() or 'system'
+        month_str = today_iso()[:7]
+        ts = now_iso()
+        conn = get_db()
+        try:
+            conn.execute(
+                """
+                INSERT INTO api_usage_logs (user_id, usage_month, stage, model, input_tokens, output_tokens, latency_ms, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (uid, month_str, str(stage or 'unknown'), str(model or ''), max(0, int(input_tokens or 0)), max(0, int(output_tokens or 0)), round(max(0.0, float(latency_ms or 0.0)), 2), ts),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as exc:
+        print(f"[Usage Log Warning] {exc}")
+
+
+def check_user_monthly_soft_cap(user_id: str) -> dict:
+    uid = str(user_id or 'guest').strip() or 'guest'
+    month_str = today_iso()[:7]
+    soft_cap = get_user_monthly_token_soft_cap()
+    used_tokens = 0
+    in_tok = 0
+    out_tok = 0
+    try:
+        conn = get_db()
+        try:
+            row = conn.execute(
+                """
+                SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0)
+                FROM api_usage_logs
+                WHERE user_id = ? AND usage_month = ?
+                """,
+                (uid, month_str),
+            ).fetchone()
+            if row:
+                in_tok = int(row[0] or 0)
+                out_tok = int(row[1] or 0)
+                used_tokens = in_tok + out_tok
+        finally:
+            conn.close()
+    except Exception:
+        pass
+    exceeded = (soft_cap > 0 and used_tokens >= soft_cap)
+    return {
+        'userId': uid,
+        'month': month_str,
+        'inputTokens': in_tok,
+        'outputTokens': out_tok,
+        'usedTokens': used_tokens,
+        'softCap': soft_cap,
+        'exceeded': exceeded,
+        'textOnlyMode': exceeded,
+    }
+
+
+def get_user_usage_summary(user_id: str) -> dict:
+    cap_info = check_user_monthly_soft_cap(user_id)
+    uid = cap_info['userId']
+    month_str = cap_info['month']
+    stages = []
+    try:
+        conn = get_db()
+        try:
+            rows = conn.execute(
+                """
+                SELECT stage, model, COUNT(*) as cnt,
+                       COALESCE(SUM(input_tokens), 0) as in_tok,
+                       COALESCE(SUM(output_tokens), 0) as out_tok,
+                       COALESCE(AVG(latency_ms), 0) as avg_ms
+                FROM api_usage_logs
+                WHERE user_id = ? AND usage_month = ?
+                GROUP BY stage, model
+                ORDER BY cnt DESC
+                """,
+                (uid, month_str),
+            ).fetchall()
+            stages = [
+                {
+                    'stage': r[0],
+                    'model': r[1],
+                    'count': int(r[2] or 0),
+                    'inputTokens': int(r[3] or 0),
+                    'outputTokens': int(r[4] or 0),
+                    'avgLatencyMs': round(float(r[5] or 0.0), 1),
+                }
+                for r in rows
+            ]
+        finally:
+            conn.close()
+    except Exception:
+        pass
+    return {**cap_info, 'breakdown': stages}
+
+
+# Layer-0 Safety Keyword Whitelist: ANY match MUST bypass utterance cache completely
+SAFETY_RISK_KEYWORDS_RE = re.compile(
+    r"痛|酸|痠|刺痛|劇痛|拉傷|扭傷|扭到|抽筋|頭暈|暈|唔舒服|不舒服|手腕|腰|下背|膊頭|肩膀|肩|膝頭|膝蓋|手肘|胸悶|發麻|受傷|"
+    r"\b(?:pain|hurt|ache|aching|dizzy|strain|sprain|wrist|shoulder|elbow|knee|lower\s*back)\b",
+    re.IGNORECASE,
+)
+
+
+def has_safety_risk_keyword(text: str) -> bool:
+    return bool(SAFETY_RISK_KEYWORDS_RE.search(str(text or '')))
+
+
+def normalize_utterance_for_cache(text: str) -> str:
+    t = str(text or '').strip().lower()
+    t = re.sub(r'[\s，。！？、；：,.!?;:"\'「」『』()（）\[\]【】~～…—\-]+', '', t)
+    t = re.sub(r'(?:呀|啊|啦|喇|囉|喔|哦|嗎|吧|呢|哈|嘅)+$', '', t)
+    return t
+
+
+_SAFE_CACHE_TOOLS = {'mcp_update_workout_plan', 'mcp_log_meal', 'local_rest_timer'}
+
+
+def lookup_user_utterance_cache(user_id: str, raw_text: str) -> dict | None:
+    if has_safety_risk_keyword(raw_text):
+        return None
+    norm_txt = normalize_utterance_for_cache(raw_text)
+    if not norm_txt or len(norm_txt) < 2:
+        return None
+    conn = get_db()
+    try:
+        row = conn.execute(
+            """
+            SELECT id, intent_type, tool_name, payload_json, hit_count, updated_at
+            FROM user_utterance_cache
+            WHERE user_id = ? AND normalized_text = ?
+            LIMIT 1
+            """,
+            (user_id, norm_txt),
+        ).fetchone()
+        if not row:
+            return None
+        tool_name = str(row['tool_name'] or '')
+        if tool_name not in _SAFE_CACHE_TOOLS:
+            return None
+        try:
+            payload = json.loads(row['payload_json'] or '{}')
+        except Exception:
+            payload = {}
+        conn.execute(
+            "UPDATE user_utterance_cache SET hit_count = hit_count + 1, updated_at = ? WHERE id = ?",
+            (now_iso(), row['id']),
+        )
+        conn.commit()
+        return {
+            'id': row['id'],
+            'normalizedText': norm_txt,
+            'intentType': row['intent_type'],
+            'toolName': tool_name,
+            'payload': payload if isinstance(payload, dict) else {},
+            'hitCount': int(row['hit_count'] or 0) + 1,
+        }
+    finally:
+        conn.close()
+
+
+def upsert_user_utterance_cache(user_id: str, raw_text: str, intent_type: str, tool_name: str, payload_dict: dict) -> bool:
+    if has_safety_risk_keyword(raw_text):
+        return False
+    if tool_name not in _SAFE_CACHE_TOOLS:
+        return False
+    norm_txt = normalize_utterance_for_cache(raw_text)
+    if not norm_txt or len(norm_txt) < 2 or len(norm_txt) > 64:
+        return False
+    if not isinstance(payload_dict, dict):
+        return False
+    safe_payload = {k: v for k, v in payload_dict.items() if k != '_serverInjectedUserId'}
+    ts = now_iso()
+    conn = get_db()
+    try:
+        conn.execute(
+            """
+            INSERT INTO user_utterance_cache (user_id, normalized_text, intent_type, tool_name, payload_json, hit_count, updated_at)
+            VALUES (?, ?, ?, ?, ?, 1, ?)
+            ON CONFLICT(user_id, normalized_text) DO UPDATE SET
+                intent_type = excluded.intent_type,
+                tool_name = excluded.tool_name,
+                payload_json = excluded.payload_json,
+                hit_count = user_utterance_cache.hit_count + 1,
+                updated_at = excluded.updated_at
+            """,
+            (user_id, norm_txt, str(intent_type or ''), tool_name, json.dumps(safe_payload, ensure_ascii=False), ts),
+        )
+        conn.commit()
+        return True
+    except Exception as exc:
+        print(f"[Utterance Cache Upsert Error] {exc}")
+        return False
+    finally:
+        conn.close()
+
+
+_UNDO_REGISTRY = {}
+_UNDO_LOCK = threading.Lock()
+_UNDO_TTL_SEC = 15.0
+
+
+def register_undo_action(user_id: str, action_type: str, meta: dict) -> str:
+    token = f"undo_{uuid.uuid4().hex[:16]}"
+    now_ts = time.time()
+    with _UNDO_LOCK:
+        for k in list(_UNDO_REGISTRY.keys()):
+            if now_ts - _UNDO_REGISTRY[k].get('createdAt', 0) > _UNDO_TTL_SEC:
+                _UNDO_REGISTRY.pop(k, None)
+        _UNDO_REGISTRY[token] = {
+            'userId': str(user_id),
+            'actionType': str(action_type),
+            'meta': dict(meta or {}),
+            'createdAt': now_ts,
+        }
+    return token
+
+
+def execute_undo_action(user_id: str, token: str) -> dict:
+    tok = str(token or '').strip()
+    if not tok:
+        return {'success': False, 'status': 400, 'error': 'Missing undoToken'}
+    with _UNDO_LOCK:
+        entry = _UNDO_REGISTRY.pop(tok, None)
+    if not entry:
+        return {'success': False, 'status': 404, 'error': '撤銷已逾時或不存在'}
+    if entry.get('userId') != str(user_id):
+        return {'success': False, 'status': 403, 'error': '無權撤銷其他用戶的紀錄'}
+    if (time.time() - entry.get('createdAt', 0)) > _UNDO_TTL_SEC:
+        return {'success': False, 'status': 410, 'error': '已超過撤銷有效時間'}
+
+    action_type = entry.get('actionType')
+    meta = entry.get('meta') or {}
+    conn = get_db()
+    try:
+        if action_type == 'mcp_log_meal':
+            rec_id = meta.get('recordId')
+            dl_id = meta.get('dietLogId')
+            if rec_id is not None:
+                conn.execute("DELETE FROM user_meals WHERE id = ? AND user_id = ?", (rec_id, user_id))
+            if dl_id is not None:
+                conn.execute("DELETE FROM diet_logs WHERE id = ? AND user_id = ?", (dl_id, user_id))
+            conn.commit()
+            return {'success': True, 'undone': True, 'actionType': action_type, 'message': '已撤銷剛剛記錄的飲食 ✓'}
+        if action_type == 'mcp_update_workout_plan':
+            rec_id = meta.get('recordId')
+            was_insert = bool(meta.get('wasInsert', False))
+            prev = meta.get('previousSnapshot') if isinstance(meta.get('previousSnapshot'), dict) else {}
+            prev_uw = prev.get('user_workouts')
+            prev_wl = prev.get('workout_logs')
+            if was_insert:
+                if rec_id is not None:
+                    conn.execute("DELETE FROM user_workouts WHERE id = ? AND user_id = ?", (rec_id, user_id))
+                if meta.get('workoutLogId') is not None:
+                    conn.execute("DELETE FROM workout_logs WHERE id = ? AND user_id = ?", (meta['workoutLogId'], user_id))
+            elif isinstance(prev_uw, dict) and prev_uw.get('id') is not None:
+                conn.execute(
+                    """
+                    UPDATE user_workouts
+                    SET exercise_name = ?, weight_kg = ?, sets = ?, reps_min = ?, reps_max = ?,
+                        routine_name = ?, status = ?, replaced_exercise_id = ?, updated_at = ?
+                    WHERE id = ? AND user_id = ?
+                    """,
+                    (
+                        prev_uw.get('exercise_name'), prev_uw.get('weight_kg'), prev_uw.get('sets'),
+                        prev_uw.get('reps_min'), prev_uw.get('reps_max'), prev_uw.get('routine_name'),
+                        prev_uw.get('status'), prev_uw.get('replaced_exercise_id'), prev_uw.get('updated_at'),
+                        prev_uw.get('id'), user_id,
+                    ),
+                )
+                if isinstance(prev_wl, dict) and prev_wl.get('id') is not None:
+                    conn.execute(
+                        """
+                        UPDATE workout_logs
+                        SET exercise_name = ?, weight_kg = ?, sets = ?, reps_min = ?, reps_max = ?,
+                            routine_name = ?, sets_json = ?, status = ?, replaced_exercise_id = ?, updated_at = ?
+                        WHERE id = ? AND user_id = ?
+                        """,
+                        (
+                            prev_wl.get('exercise_name'), prev_wl.get('weight_kg'), prev_wl.get('sets'),
+                            prev_wl.get('reps_min'), prev_wl.get('reps_max'), prev_wl.get('routine_name'),
+                            prev_wl.get('sets_json'), prev_wl.get('status'), prev_wl.get('replaced_exercise_id'),
+                            prev_wl.get('updated_at'), prev_wl.get('id'), user_id,
+                        ),
+                    )
+            conn.commit()
+            return {'success': True, 'undone': True, 'actionType': action_type, 'message': '已撤銷剛剛的訓練紀錄 ✓'}
+        if action_type == 'local_rest_timer':
+            return {'success': True, 'undone': True, 'actionType': action_type, 'message': '已取消剛剛啟動的計時器 ✓'}
+        return {'success': False, 'status': 400, 'error': f'Unsupported undo action: {action_type}'}
+    finally:
+        conn.close()
+
+
+def parse_rest_timer_command(text: str) -> dict | None:
+    t = str(text or '').strip()
+    if not t or has_safety_risk_keyword(t):
+        return None
+    if not re.search(r"計時|倒數|休息|timer|rest", t, re.I):
+        return None
+    # Avoid catching full day-skip commands like "今天休息一天"
+    if re.search(r"一天|一整天|唔練|不練|不去|唔去", t):
+        return None
+    sec_m = re.search(r"(\d+)\s*(?:秒|s|sec|seconds?)", t, re.I)
+    min_m = re.search(r"(\d+(?:\.\d+)?)\s*(?:分鐘?|m|min|minutes?)", t, re.I)
+    if sec_m:
+        secs = max(15, min(600, int(sec_m.group(1))))
+        return {'seconds': secs}
+    if min_m:
+        secs = max(15, min(600, int(round(float(min_m.group(1)) * 60))))
+        return {'seconds': secs}
+    if re.search(r"^(?:開始計時|休息計時|幫我計時|計時|start\s*timer)$", t, re.I):
+        return {'seconds': 90}
+    return None
+
+
+def create_stt_stream_token(user_id: str = '') -> dict:
+    """Provision a short-lived ephemeral token ONLY for transcription-only streaming STT (no bidirectional audio chat)."""
     api_key = get_gemini_api_key()
     if not api_key:
-        return {'success': False, 'status': 503, 'fallbackToLocalVoice': True, 'error': 'GEMINI_API_KEY not configured'}
+        return {'success': False, 'status': 503, 'fallbackToLocalStt': True, 'error': 'GEMINI_API_KEY not configured'}
 
-    target_model = str(model or os.environ.get('GEMINI_LIVE_MODEL') or 'gemini-4-live').strip()
-    if target_model not in ALLOWED_GEMINI_LIVE_MODELS:
-        return {'success': False, 'status': 400, 'fallbackToLocalVoice': True, 'error': f'Unsupported Gemini Live model: {target_model}'}
+    cap_info = check_user_monthly_soft_cap(user_id)
+    if cap_info.get('exceeded'):
+        return {'success': False, 'status': 429, 'fallbackToLocalStt': True, 'textOnlyMode': True, 'error': '已達本月語音轉寫軟上限，改用本機辨識'}
 
     if _is_provider_cooling_down('gemini'):
-        return {
-            'success': False,
-            'status': 429,
-            'code': 'LIVE_QUOTA_COOLDOWN',
-            'fallbackToLocalVoice': True,
-            'error': 'Gemini 處於冷卻保護中，已切換本機語音模式',
-        }
+        return {'success': False, 'status': 429, 'fallbackToLocalStt': True, 'error': 'Gemini 冷卻保護中，改用本機 STT'}
 
-    ok, reason = CLOUD_QUOTA_GUARD.try_acquire('gemini', 'live_session', minutes=12.0, user_id=user_id)
-    if not ok:
-        return {
-            'success': False,
-            'status': 429,
-            'code': 'LIVE_QUOTA_RESERVE_REACHED',
-            'fallbackToLocalVoice': True,
-            'error': reason,
-        }
-
+    target_model = get_gemini_stt_model()
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     payload = {
         'uses': 1,
-        'expireTime': (now_utc + datetime.timedelta(minutes=15)).strftime('%Y-%m-%dT%H:%M:%SZ'),
-        'newSessionExpireTime': (now_utc + datetime.timedelta(seconds=60)).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'expireTime': (now_utc + datetime.timedelta(minutes=3)).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'newSessionExpireTime': (now_utc + datetime.timedelta(seconds=45)).strftime('%Y-%m-%dT%H:%M:%SZ'),
     }
     req = urllib.request.Request(
         'https://generativelanguage.googleapis.com/v1beta/auth_tokens',
@@ -1868,56 +2238,43 @@ def create_gemini_live_ephemeral_token(model: str = 'gemini-4-live', user_id: st
         headers={'Content-Type': 'application/json', 'x-goog-api-key': api_key},
         method='POST',
     )
+    t0 = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=8) as resp:
             resp_data = json.loads(resp.read().decode('utf-8'))
         token_name = str(resp_data.get('name') or '').strip()
         if not token_name:
-            CLOUD_QUOTA_GUARD.release_on_failure('gemini', 'live_session', minutes=12.0)
-            return {'success': False, 'status': 503, 'fallbackToLocalVoice': True, 'error': 'Empty ephemeral token response'}
+            return {'success': False, 'status': 503, 'fallbackToLocalStt': True, 'error': 'Empty STT token response'}
+        log_api_usage(user_id, 'stt_token', target_model, 0, 0, (time.perf_counter() - t0) * 1000)
         return {
             'success': True,
             'token': token_name,
             'model': target_model,
+            'mode': 'transcribe_only',
             'wsUrl': (
                 'wss://generativelanguage.googleapis.com/ws/'
                 'google.ai.generativelanguage.v1beta.GenerativeService.'
                 f"BidiGenerateContentConstrained?access_token={urllib.parse.quote(token_name, safe='')}"
             ),
-            'expiresInSec': 900,
+            'expiresInSec': 180,
         }
     except urllib.error.HTTPError as he:
         err_body = ''
         try:
-            err_body = he.read().decode('utf-8', errors='replace')[:300]
+            err_body = he.read().decode('utf-8', errors='replace')[:240]
         except Exception:
             pass
-        print(f"[Gemini Live Token HTTPError {he.code}] {err_body or he.reason}")
-        CLOUD_QUOTA_GUARD.release_on_failure('gemini', 'live_session', minutes=12.0)
-        is_q = _is_quota_error(he, err_body)
-        if is_q:
-            _mark_provider_cooldown('gemini', 300, f"auth_tokens HTTP {he.code}")
-        return {
-            'success': False,
-            'status': 429 if is_q else 503,
-            'code': 'LIVE_UPSTREAM_QUOTA' if is_q else 'LIVE_TOKEN_ERROR',
-            'fallbackToLocalVoice': True,
-            'error': 'Gemini Live 暫時無法取得連線憑證，已自動切換本機語音模式',
-        }
-    except Exception as e:
-        print(f"[Gemini Live Token Error] {e}")
-        CLOUD_QUOTA_GUARD.release_on_failure('gemini', 'live_session', minutes=12.0)
-        return {
-            'success': False,
-            'status': 503,
-            'code': 'LIVE_TOKEN_ERROR',
-            'fallbackToLocalVoice': True,
-            'error': 'Gemini Live 連線初始化失敗，已自動切換本機語音模式',
-        }
+        print(f"[STT Stream Token HTTPError {he.code}] {err_body or he.reason}")
+        if _is_quota_error(he, err_body):
+            _mark_provider_cooldown('gemini', 180, f"stt auth_tokens HTTP {he.code}")
+        return {'success': False, 'status': 503, 'fallbackToLocalStt': True, 'error': '串流 STT 憑證暫時無法取得，自動使用本機 STT'}
+    except Exception as exc:
+        print(f"[STT Stream Token Error] {exc}")
+        return {'success': False, 'status': 503, 'fallbackToLocalStt': True, 'error': '串流 STT 初始化失敗，自動使用本機 STT'}
 
 
-def get_qwen_omni_model() -> str:
-    return (os.environ.get('QWEN_OMNI_MODEL', '') or DEFAULT_QWEN_OMNI_MODEL).strip()
+def get_tts_model() -> str:
+    return (os.environ.get('DASHSCOPE_TTS_MODEL', '') or DEFAULT_TTS_MODEL).strip()
 
 
 def get_dashscope_base_url() -> str:
@@ -1925,10 +2282,10 @@ def get_dashscope_base_url() -> str:
 
 
 def build_qwen_omni_payload(messages: list, lang: str, gender: str) -> dict:
-    """Build official Qwen-Omni API payload enforcing exact voice mapping (Qiao/Wil/Kiki/Rocky/Jennifer/Aiden)."""
+    """Build lightweight DashScope TTS payload enforcing exact voice mapping (Qiao/Wil/Kiki/Rocky/Jennifer/Aiden)."""
     _, _, qwen_voice, _ = resolve_qwen_voice(lang, gender)
     return {
-        'model': get_qwen_omni_model(),
+        'model': get_tts_model(),
         'messages': messages,
         'modalities': ['text', 'audio'],
         'audio': {'voice': qwen_voice, 'format': 'wav'},
@@ -1964,7 +2321,7 @@ def _wrap_pcm16_as_wav(pcm_bytes: bytes, sample_rate: int = 24000, channels: int
 
 
 def call_qwen_omni_api(messages: list, lang: str, gender: str, api_key: str = ''):
-    """Invoke Qwen3.8-Omni / Qwen3.5-Omni compatible API using server .env credentials and voice ID mapping."""
+    """Invoke configurable DashScope TTS-compatible API using server .env credentials and voice ID mapping."""
     key = (api_key or get_dashscope_api_key()).strip()
     if not key:
         raise RuntimeError("Cloud voice key not set in backend environment")
@@ -2062,7 +2419,6 @@ class CloudQuotaGuard:
     def __init__(self):
         self._lock = threading.Lock()
         self._rpm_windows = collections.defaultdict(collections.deque)
-        self._live_last_mint = {}
 
     def _caps_for(self, provider: str, kind: str) -> tuple:
         if provider == 'gemini':
@@ -2077,12 +2433,6 @@ class CloudQuotaGuard:
                     _env_int('GEMINI_VISION_RPM_CAP', 10),
                     _env_int('GEMINI_VISION_RPD_CAP', 50),
                     0.0,
-                )
-            if kind == 'live_session':
-                return (
-                    _env_int('GEMINI_LIVE_RPM_CAP', 5),
-                    _env_int('GEMINI_LIVE_SESSIONS_RPD_CAP', 15),
-                    _env_float('GEMINI_LIVE_MINUTES_RPD_CAP', 90.0),
                 )
         return (
             _env_int('CLOUD_CHAT_RPM_CAP', 30),
@@ -2114,12 +2464,6 @@ class CloudQuotaGuard:
             if rpm_cap > 0 and len(dq) >= rpm_cap:
                 return False, f"{provider} {kind} 已達每分鐘 50% 安全上限 ({len(dq)}/{rpm_cap} RPM)"
 
-            if kind == 'live_session' and user_id:
-                min_interval = _env_int('GEMINI_LIVE_MIN_INTERVAL_SEC', 8)
-                last_ts = self._live_last_mint.get(user_id, 0.0)
-                if min_interval > 0 and (now - last_ts) < min_interval:
-                    return False, f"語音連線啟動過於頻繁，請稍候 {int(math.ceil(min_interval - (now - last_ts)))} 秒後再試"
-
             conn = get_db()
             try:
                 cur_req, cur_min = self._read_daily_row(conn, usage_date, provider, kind)
@@ -2144,8 +2488,6 @@ class CloudQuotaGuard:
                 conn.close()
 
             dq.append(now)
-            if kind == 'live_session' and user_id:
-                self._live_last_mint[user_id] = now
             return True, ''
 
     def release_on_failure(self, provider: str, kind: str, minutes: float = 0.0):
@@ -2167,28 +2509,6 @@ class CloudQuotaGuard:
                     WHERE usage_date = ? AND provider = ? AND kind = ?
                     """,
                     (req_min, ts, usage_date, provider, kind),
-                )
-                conn.commit()
-            finally:
-                conn.close()
-
-    def reconcile_live_minutes(self, reserved_minutes: float = 12.0, actual_minutes: float = 0.0):
-        refund = max(0.0, min(float(reserved_minutes), float(reserved_minutes) - max(0.0, float(actual_minutes))))
-        if refund <= 0.0:
-            return
-        usage_date = today_iso()
-        ts = now_iso()
-        with self._lock:
-            conn = get_db()
-            try:
-                conn.execute(
-                    """
-                    UPDATE cloud_quota_daily
-                    SET minutes_used = MAX(0.0, minutes_used - ?),
-                        updated_at = ?
-                    WHERE usage_date = ? AND provider = 'gemini' AND kind = 'live_session'
-                    """,
-                    (round(refund, 3), ts, usage_date),
                 )
                 conn.commit()
             finally:
@@ -2222,10 +2542,6 @@ class CloudQuotaGuard:
             _, vis_rpd_cap, _ = self._caps_for('gemini', 'vision')
             vis_rpd, _ = db_map.get(('gemini', 'vision'), (0, 0.0))
 
-            live_rpm = _clean_rpm('gemini', 'live_session')
-            live_rpm_cap, live_sess_cap, live_min_cap = self._caps_for('gemini', 'live_session')
-            live_sess, live_min = db_map.get(('gemini', 'live_session'), (0, 0.0))
-
             def _pct(used, cap):
                 if cap <= 0:
                     return 100.0
@@ -2234,6 +2550,7 @@ class CloudQuotaGuard:
             return {
                 'reservePolicy': '50%_tier1_reserve',
                 'date': usage_date,
+                'monthlySoftCap': get_user_monthly_token_soft_cap(),
                 'providers': {
                     'gemini': {
                         'chat': {
@@ -2249,20 +2566,6 @@ class CloudQuotaGuard:
                             'rpdCap': vis_rpd_cap,
                             'remainingPct': _pct(vis_rpd, vis_rpd_cap),
                             'throttled': vis_rpd_cap > 0 and vis_rpd >= vis_rpd_cap,
-                        },
-                        'live': {
-                            'rpmUsed': live_rpm,
-                            'rpmCap': live_rpm_cap,
-                            'sessionsUsed': live_sess,
-                            'sessionsCap': live_sess_cap,
-                            'minutesUsed': round(live_min, 2),
-                            'minutesCap': live_min_cap,
-                            'remainingPct': round(min(_pct(live_sess, live_sess_cap), _pct(live_min, live_min_cap)), 1),
-                            'throttled': (
-                                (live_rpm_cap > 0 and live_rpm >= live_rpm_cap)
-                                or (live_sess_cap > 0 and live_sess >= live_sess_cap)
-                                or (live_min_cap > 0 and live_min >= live_min_cap)
-                            ),
                         },
                     }
                 },
@@ -2362,7 +2665,7 @@ def _is_quota_error(exc: Exception, body_text: str = '') -> bool:
     return any(tok in low for tok in ('429', 'quota', 'rate limit', 'rate_limit', 'resource_exhausted', 'insufficient_quota', 'credit'))
 
 
-def _messages_to_gemini_payload(messages: list, max_tokens: int, temperature: float, json_mode: bool = False) -> dict:
+def _messages_to_gemini_payload(messages: list, max_tokens: int, temperature: float, json_mode: bool = False, model_name: str = '') -> dict:
     sys_parts = []
     contents = []
     for m in messages or []:
@@ -2377,6 +2680,11 @@ def _messages_to_gemini_payload(messages: list, max_tokens: int, temperature: fl
     if not contents:
         contents.append({'role': 'user', 'parts': [{'text': 'Hello'}]})
     gen_cfg = {'temperature': temperature, 'maxOutputTokens': max_tokens}
+    m_low = str(model_name or '').lower()
+    if '2.5' in m_low:
+        gen_cfg['thinkingConfig'] = {'thinkingBudget': 0}
+    else:
+        gen_cfg['thinkingConfig'] = {'thinkingLevel': 'minimal'}
     if json_mode:
         gen_cfg['responseMimeType'] = 'application/json'
     payload = {'contents': contents, 'generationConfig': gen_cfg}
@@ -2385,10 +2693,10 @@ def _messages_to_gemini_payload(messages: list, max_tokens: int, temperature: fl
     return payload
 
 
-def call_cloud_llm_chat(provider: dict, messages: list, max_tokens: int = 160, temperature: float = 0.4, json_mode: bool = False, timeout: float = 12.0) -> str:
+def call_cloud_llm_chat(provider: dict, messages: list, max_tokens: int = 160, temperature: float = 0.4, json_mode: bool = False, timeout: float = 12.0, usage_out: dict = None) -> str:
     if provider['kind'] == 'gemini':
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{provider['model']}:generateContent?key={provider['apiKey']}"
-        payload = _messages_to_gemini_payload(messages, max_tokens, temperature, json_mode=json_mode)
+        payload = _messages_to_gemini_payload(messages, max_tokens, temperature, json_mode=json_mode, model_name=provider.get('model', ''))
         req = urllib.request.Request(
             url,
             data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
@@ -2397,6 +2705,10 @@ def call_cloud_llm_chat(provider: dict, messages: list, max_tokens: int = 160, t
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode('utf-8'))
+        if isinstance(usage_out, dict):
+            um = data.get('usageMetadata') or {}
+            usage_out['input_tokens'] = int(um.get('promptTokenCount') or 0)
+            usage_out['output_tokens'] = int(um.get('candidatesTokenCount') or 0)
         cands = data.get('candidates') or []
         parts = ((cands[0].get('content') or {}).get('parts') or []) if cands else []
         return ''.join(str(p.get('text') or '') for p in parts).strip()
@@ -2421,17 +2733,21 @@ def call_cloud_llm_chat(provider: dict, messages: list, max_tokens: int = 160, t
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode('utf-8'))
+    if isinstance(usage_out, dict):
+        u = data.get('usage') or {}
+        usage_out['input_tokens'] = int(u.get('prompt_tokens') or 0)
+        usage_out['output_tokens'] = int(u.get('completion_tokens') or 0)
     choices = data.get('choices') or []
     if not choices:
         return ''
     return str(((choices[0].get('message') or {}).get('content')) or '').strip()
 
 
-def stream_cloud_llm_chat(provider: dict, messages: list, max_tokens: int = 160, temperature: float = 0.4, timeout: float = 20.0):
-    """Yield text delta chunks from a Cloud LLM provider over SSE."""
+def stream_cloud_llm_chat(provider: dict, messages: list, max_tokens: int = 160, temperature: float = 0.4, timeout: float = 20.0, usage_out: dict = None):
+    """Yield text delta chunks from a Cloud LLM provider over SSE, capturing token usage when reported."""
     if provider['kind'] == 'gemini':
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{provider['model']}:streamGenerateContent?alt=sse&key={provider['apiKey']}"
-        payload = _messages_to_gemini_payload(messages, max_tokens, temperature, json_mode=False)
+        payload = _messages_to_gemini_payload(messages, max_tokens, temperature, json_mode=False, model_name=provider.get('model', ''))
         req = urllib.request.Request(
             url,
             data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
@@ -2450,6 +2766,10 @@ def stream_cloud_llm_chat(provider: dict, messages: list, max_tokens: int = 160,
                     chunk_obj = json.loads(chunk_str)
                 except Exception:
                     continue
+                if isinstance(usage_out, dict) and isinstance(chunk_obj.get('usageMetadata'), dict):
+                    um = chunk_obj['usageMetadata']
+                    usage_out['input_tokens'] = int(um.get('promptTokenCount') or usage_out.get('input_tokens', 0))
+                    usage_out['output_tokens'] = int(um.get('candidatesTokenCount') or usage_out.get('output_tokens', 0))
                 cands = chunk_obj.get('candidates') or []
                 if not cands:
                     continue
@@ -2466,6 +2786,7 @@ def stream_cloud_llm_chat(provider: dict, messages: list, max_tokens: int = 160,
         'max_tokens': max_tokens,
         'temperature': temperature,
         'stream': True,
+        'stream_options': {'include_usage': True},
     }
     req = urllib.request.Request(
         provider['url'],
@@ -2488,6 +2809,10 @@ def stream_cloud_llm_chat(provider: dict, messages: list, max_tokens: int = 160,
                 chunk_obj = json.loads(chunk_str)
             except Exception:
                 continue
+            if isinstance(usage_out, dict) and isinstance(chunk_obj.get('usage'), dict):
+                u = chunk_obj['usage']
+                usage_out['input_tokens'] = int(u.get('prompt_tokens') or usage_out.get('input_tokens', 0))
+                usage_out['output_tokens'] = int(u.get('completion_tokens') or usage_out.get('output_tokens', 0))
             choices = chunk_obj.get('choices') or []
             if not choices:
                 continue
@@ -2506,6 +2831,7 @@ def chat_with_cloud_or_local(
     force_local: bool = False,
     timeout: float = 15.0,
     num_ctx: int = 2048,
+    usage_out: dict = None,
 ) -> dict:
     """Try configured Cloud LLM providers first; on quota/error cool down and fall back to Local Ollama."""
     warnings = []
@@ -2528,9 +2854,10 @@ def chat_with_cloud_or_local(
                 })
                 continue
             try:
-                txt = call_cloud_llm_chat(prov, messages, max_tokens=max_tokens, temperature=temperature, json_mode=json_mode, timeout=timeout)
+                u_buf = usage_out if isinstance(usage_out, dict) else {}
+                txt = call_cloud_llm_chat(prov, messages, max_tokens=max_tokens, temperature=temperature, json_mode=json_mode, timeout=timeout, usage_out=u_buf)
                 if txt:
-                    return {'content': txt, 'provider': f"cloud:{pname}", 'model': prov['model'], 'warnings': warnings}
+                    return {'content': txt, 'provider': f"cloud:{pname}", 'model': prov['model'], 'warnings': warnings, 'usage': u_buf}
                 CLOUD_QUOTA_GUARD.release_on_failure(pname, 'chat')
             except urllib.error.HTTPError as he:
                 CLOUD_QUOTA_GUARD.release_on_failure(pname, 'chat')
@@ -3433,16 +3760,19 @@ def sanitize_coach_reply(raw_reply: str, lang_key: str = 'zh') -> str:
     reply = str(raw_reply or '').strip()
     reply = re.sub(r'<think>[\s\S]*?</think>', '', reply)
     reply = re.sub(r'[\ufffd\x00-\x08\x0b\x0c\x0e-\x1f]', '', reply)
-    # Remove Markdown formatting (**bold**, `code`, # headings, bullet markers)
+    # Strip Markdown formatting (**bold**, `code`, # headings, bullet markers)
     reply = re.sub(r'\*\*([^*]+)\*\*', r'\1', reply)
-    reply = reply.replace('**', '').replace('`', '')
-    reply = re.sub(r'^\s*[-*#]+\s+', '', reply, flags=re.MULTILINE)
-    # Strip leaked internal plumbing terms
+    reply = reply.replace('**', '').replace('*', '').replace('`', '')
+    reply = re.sub(r'^\s*[-*#•]+\s*', '', reply, flags=re.MULTILINE)
+    # Strip emoji & pictographs so streaming TTS never stalls on symbols
+    reply = re.sub(r'[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F000-\U0001F2FF]+', '', reply)
+    # Strip leaked internal plumbing terms & parenthetical notes (keeps voice output pure spoken prose)
     reply = re.sub(r'(?:按|照|根據|依)?\s*MCP\s*(?:處方|工具|建議|系統)?[：:，,\s]*', '', reply, flags=re.IGNORECASE)
     reply = re.sub(r'\[?(?:kb|memory)://[^\s\]）)]+\]?', '', reply, flags=re.IGNORECASE)
-    reply = re.sub(r'[（(][^（）()]*?(?:準備度)?係數[^（）()]*[)）]', '', reply)
+    reply = re.sub(r'[（(][^（）()]{1,60}[)）]', '', reply)
     reply = re.sub(r'準備度係數\s*[0-9.]+\s*', '', reply)
-    reply = re.sub(r'^(?:唔該講咁多|唔使講咁多)[，,、\s—\-]*', '', reply)
+    reply = re.sub(r'^(?:好的[，,]\s*沒問題[！!，,\s]*|沒問題[！!，,\s]*|身為你的?AI教練[，,\s]*|唔該講咁多[，,、\s—\-]*|唔使講咁多[，,、\s—\-]*)', '', reply)
+    reply = re.sub(r'[\r\n]+', '，', reply)
     if lang_key in ('zh', 'yue') and _opencc_tw is not None:
         reply = _opencc_tw.convert(reply)
     reply = re.sub(r'([：:])\s*([，,])', r'\1', reply)
@@ -3824,7 +4154,168 @@ def _enforce_anti_mishear_guard(msg: str, routed: dict, has_pending: bool, is_en
     return routed
 
 
-def classify_semantic_intent(user_message: str, history=None, runtime_context: dict = None) -> dict:
+def classify_with_gemini_decisions(user_message: str, user_id: str = '') -> dict | None:
+    """
+    New Jev Layer using official Gemini Decisions API (POST /v1beta/decisions).
+    Evaluates all 8 structured questions in a single zero-output-token parallel pass.
+    """
+    api_key = get_gemini_api_key()
+    msg = str(user_message or '').strip()
+    if not api_key or not msg or _is_provider_cooling_down('gemini'):
+        return None
+    decision_model = get_gemini_decision_model()
+    payload = {
+        'model': decision_model,
+        'input': msg,
+        'questions': {
+            'primary_intent': {
+                'type': 'choice',
+                'instructions': '使用者這句話最主要想做什麼？',
+                'criteria': {
+                    'log_workout': '紀錄剛完成的組數、重量、次數或開始休息計時。',
+                    'log_food': '陳述剛吃過或喝過的餐點與食物。',
+                    'ask_training_plan': '詢問今天怎麼練、調整課表、換動作、降載或衝重量。',
+                    'ask_nutrition': '詢問飲食選擇、熱量、蛋白質缺口或下一餐吃什麼。',
+                    'casual_chat': '打招呼、閒聊、一般健身觀念或回顧問答。',
+                    'undo_or_edit': '要求撤銷、取消或修改上一筆紀錄。',
+                },
+            },
+            'has_joint_pain': {
+                'type': 'noul',
+                'instructions': '使用者是否提到任何關節、肌肉的疼痛、發酸、緊繃、拉傷、頭暈或身體不適？',
+                'criteria': {
+                    'true_description': '提到任何痛、酸、刺痛、拉傷、扭到、頭暈、唔舒服、手腕/腰/膊頭/膝頭不適。',
+                    'false_description': '完全沒有提到身體疼痛、發酸或不適。',
+                },
+            },
+            'pain_area': {
+                'type': 'choice',
+                'instructions': '若有提到不適，最接近哪個部位？（沒有請選 none）',
+                'criteria': {
+                    'none': '沒有提到任何不適部位。',
+                    'wrist': '手腕、腕關節。',
+                    'shoulder': '肩膀、膊頭、前三角。',
+                    'elbow': '手肘、肘關節。',
+                    'lower_back': '腰、下背、腰椎。',
+                    'knee': '膝蓋、膝頭。',
+                    'other': '其他身體部位或全身性頭暈。',
+                },
+            },
+            'has_fatigue_signal': {
+                'type': 'noul',
+                'instructions': '使用者是否提到沒睡飽、熬夜、很累、精神差或恢復不足？',
+                'criteria': {
+                    'true_description': '提及睡眠不足、熬夜、沒力、很累、疲勞、精神差。',
+                    'false_description': '沒有提及疲勞或睡眠不足。',
+                },
+            },
+            'has_low_appetite': {
+                'type': 'noul',
+                'instructions': '使用者是否提到胃口不好、吃不下或進食不足？',
+                'criteria': {
+                    'true_description': '提及胃口差、吃不下、今天吃很少、少吃、沒食慾。',
+                    'false_description': '沒有提及食慾差或進食不足。',
+                },
+            },
+            'needs_mcp_calculation': {
+                'type': 'noul',
+                'instructions': '這句話是否需要查詢歷史數據、計算重量組數、降載建議或計算營養熱量？',
+                'criteria': {
+                    'true_description': '需要系統計算重量/組數/降載/關節替代/熱量或蛋白質缺口。',
+                    'false_description': '純打招呼、閒聊或無需計算的短回覆。',
+                },
+            },
+            'needs_spoken_reply': {
+                'type': 'noul',
+                'instructions': '是否需要語音教練開口回覆（單純報組數或記食物若無風險可為 no，詢問或閒聊為 yes）？',
+                'criteria': {
+                    'true_description': '使用者在提問、尋求建議、閒聊或表達不適，需要教練說話。',
+                    'false_description': '單純報組數、計時或重複記食物且無風險，只需提示音與確認卡。',
+                },
+            },
+            'cacheable_command': {
+                'type': 'noul',
+                'instructions': '這是否為不含身體不適、且未來可重複使用的標準短指令？',
+                'criteria': {
+                    'true_description': '標準短紀錄指令，例如固定餐點、報重量組數、休息計時，且無疼痛風險。',
+                    'false_description': '開放問題、閒聊、含任何身體不適或高度一次性語句。',
+                },
+            },
+        },
+    }
+    req = urllib.request.Request(
+        'https://generativelanguage.googleapis.com/v1beta/decisions',
+        data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
+        headers={'Content-Type': 'application/json', 'x-goog-api-key': api_key},
+        method='POST',
+    )
+    t0 = time.perf_counter()
+    try:
+        with urllib.request.urlopen(req, timeout=6.0) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        usage = data.get('usage') or {}
+        in_tok = int(usage.get('total_input_tokens') or usage.get('input_tokens') or usage.get('promptTokenCount') or 0)
+        log_api_usage(user_id, 'jev_decision', decision_model, in_tok, 0, elapsed_ms)
+        answers = data.get('answers') or {}
+        if not isinstance(answers, dict) or not answers:
+            return None
+
+        def _noul(qid: str, thresh: float = 0.50) -> tuple:
+            a = answers.get(qid) or {}
+            p = float(a.get('noul') if a.get('noul') is not None else 0.0)
+            return (p >= thresh), round(p, 3)
+
+        def _choice(qid: str, default_val: str) -> tuple:
+            a = answers.get(qid) or {}
+            return str(a.get('choice') or default_val), round(float(a.get('confidence') or 0.0), 3)
+
+        primary_intent, intent_conf = _choice('primary_intent', 'casual_chat')
+        pain_area, _ = _choice('pain_area', 'none')
+        has_pain, pain_prob = _noul('has_joint_pain', 0.35)
+        has_fatigue, fatigue_prob = _noul('has_fatigue_signal', 0.50)
+        has_low_appetite, appetite_prob = _noul('has_low_appetite', 0.50)
+        needs_mcp, mcp_prob = _noul('needs_mcp_calculation', 0.45)
+        needs_spoken, spoken_prob = _noul('needs_spoken_reply', 0.50)
+        cacheable, cache_prob = _noul('cacheable_command', 0.65)
+        # Safety invariant: any risk keyword or pain signal strictly disables caching
+        if has_pain or has_safety_risk_keyword(msg):
+            has_pain = True
+            cacheable = False
+        return {
+            'source': 'gemini_decision',
+            'model': decision_model,
+            'latencyMs': round(elapsed_ms, 1),
+            'primary_intent': primary_intent,
+            'confidence': intent_conf,
+            'has_joint_pain': has_pain,
+            'has_joint_pain_prob': pain_prob,
+            'pain_area': pain_area if has_pain else 'none',
+            'has_fatigue_signal': has_fatigue,
+            'has_fatigue_signal_prob': fatigue_prob,
+            'has_low_appetite': has_low_appetite,
+            'has_low_appetite_prob': appetite_prob,
+            'needs_mcp_calculation': needs_mcp,
+            'needs_mcp_calculation_prob': mcp_prob,
+            'needs_spoken_reply': needs_spoken,
+            'needs_spoken_reply_prob': spoken_prob,
+            'cacheable_command': cacheable,
+            'cacheable_command_prob': cache_prob,
+        }
+    except urllib.error.HTTPError as he:
+        body_txt = ''
+        try:
+            body_txt = he.read().decode('utf-8', errors='ignore')[:200]
+        except Exception:
+            pass
+        print(f"[Gemini Decisions Fallback HTTP {he.code}] {body_txt or he.reason}")
+        return None
+    except Exception as exc:
+        print(f"[Gemini Decisions Fallback] {exc}")
+        return None
+
+
+def classify_semantic_intent(user_message: str, history=None, runtime_context: dict = None, user_id: str = '') -> dict:
     """
     LLM-First Semantic JSON Intent Router & Structured Action Planner using recent turns
     (excluding welcome message) + rich live app context + pendingAction.
@@ -3844,6 +4335,36 @@ def classify_semantic_intent(user_message: str, history=None, runtime_context: d
     fb['routerSource'] = 'fallback'
     if has_pending and len(msg) <= 6 and (_SHORT_CONFIRM_PENDING_RE.match(msg) or _SHORT_DECLINE_PENDING_RE.match(msg)):
         return _enforce_anti_mishear_guard(msg, fb, has_pending=has_pending, is_en=False)
+
+    # Phase 2: Try new Jev (Gemini Decisions API - 0 output tokens, 8 parallel questions)
+    decision_sig = classify_with_gemini_decisions(msg, user_id=user_id) if not has_pending else None
+    if isinstance(decision_sig, dict):
+        if decision_sig.get('has_joint_pain'):
+            mapped_intent = 'MODIFY_ACTIVE_WORKOUT'
+            req_rx = True
+        else:
+            p_map = {
+                'log_workout': 'MODIFY_ACTIVE_WORKOUT',
+                'log_food': 'LOG_MEAL',
+                'ask_training_plan': 'CREATE_WORKOUT',
+                'ask_nutrition': 'NUTRITION_RECOMMEND_MEAL',
+                'casual_chat': 'GENERAL_CHAT',
+                'undo_or_edit': 'MODIFY_ACTIVE_WORKOUT',
+            }
+            mapped_intent = p_map.get(decision_sig.get('primary_intent'), '')
+            req_rx = bool(decision_sig.get('needs_mcp_calculation') or mapped_intent in ('CREATE_WORKOUT', 'MODIFY_ACTIVE_WORKOUT'))
+        if mapped_intent and (decision_sig.get('has_joint_pain') or decision_sig.get('confidence', 0.0) >= 0.48):
+            routed_dec = intent_to_agent_routing({
+                'intent': mapped_intent,
+                'confidence': max(0.7, float(decision_sig.get('confidence') or 0.75)),
+                'requires_prescription': req_rx,
+                'routerSource': 'gemini_decision',
+            })
+            routed_dec['decisionSignals'] = decision_sig
+            # Preserve exact structured params from fallback when applicable (e.g., food/workout/rest)
+            if mapped_intent == fb.get('intent') and fb.get('actionParams'):
+                routed_dec['actionParams'] = fb['actionParams']
+            return _enforce_anti_mishear_guard(msg, routed_dec, has_pending=has_pending, is_en=False)
 
     pending_label = pending_action.get('title') or pending_action.get('routineName') or '' if has_pending else ''
     pending_opts = pending_action.get('options') if (has_pending and isinstance(pending_action.get('options'), list)) else None
@@ -4029,9 +4550,10 @@ def prepare_coach_ollama_request(user_id: str, user_message: str, agent_role: st
     effective_local_model = model_name or preferred_local[0]
 
     effective_lang = maybe_auto_cantonese(user_message, output_lang)
-    lang_key, _, coach_name, qwen_voice, _ = resolve_coach_persona(effective_lang, gender, coach_persona=coach_persona)
+    lang_key, gender_key, coach_name, qwen_voice, _ = resolve_coach_persona(effective_lang, gender, coach_persona=coach_persona)
+    coach_style = COACH_PERSONAS[lang_key][gender_key].get('personaStyle', '溫潤親切、像真人站在旁邊的專業健身教練')
     filtered_hist = [m for m in (history if isinstance(history, list) else []) if not _is_welcome_message(m)]
-    clean_history = sanitize_chat_history(filtered_hist)[-6:]
+    clean_history = sanitize_chat_history(filtered_hist)[-4:]
     bundle = fetch_user_context_bundle(user_id)
     coach_profile = bundle.get('coachProfile') or default_coach_memory_profile(user_id)
     memories_txt = "；".join([m['content'] for m in (bundle['memories'] or [])[:4]]) or "無"
@@ -4047,39 +4569,48 @@ def prepare_coach_ollama_request(user_id: str, user_message: str, agent_role: st
     meal_log = orch.get('mealLogged')
     nut_status = orch.get('nutritionStatus')
 
-    locked_facts = []
+    mcp_result_obj = {}
     if isinstance(mcp_prescription, dict) and mcp_prescription:
-        reps_arr = mcp_prescription.get('targetReps') or [8, 12]
-        rep_str = f"{reps_arr[0]}下" if len(reps_arr) >= 2 and reps_arr[0] == reps_arr[1] else f"{reps_arr[0]}–{reps_arr[-1]}下"
-        rx_line = (
-            f"{mcp_prescription.get('exerciseName', '')} {mcp_prescription.get('targetWeight', '')}kg × {rep_str} × {mcp_prescription.get('sets', '')}組，休{mcp_prescription.get('restSeconds', 120)}s"
-            + (f"（護具必提：{mcp_prescription['gearTip']}）" if mcp_prescription.get('gearTip') else "")
-        )
-        if mcp_prescription.get('swappedFrom'):
-            rx_line += f"（已將高壓力 {mcp_prescription['swappedFrom']} 改為低肩剪力動作）"
-        if mcp_prescription.get('prRejected'):
-            rx_line += f"（已駁回加重量PR，鎖定重量並削減約{mcp_prescription.get('volumeReductionPct', 30)}%組數）"
-        locked_facts.append(f"鎖定處方：{rx_line}")
+        mcp_result_obj['prescription'] = {
+            'exercise': mcp_prescription.get('exerciseName', ''),
+            'weightKg': mcp_prescription.get('targetWeight'),
+            'reps': mcp_prescription.get('targetReps'),
+            'sets': mcp_prescription.get('sets'),
+            'restSec': mcp_prescription.get('restSeconds', 120),
+            'swappedFrom': mcp_prescription.get('swappedFrom'),
+            'prRejected': bool(mcp_prescription.get('prRejected')),
+            'volumeReductionPct': mcp_prescription.get('volumeReductionPct'),
+            'gearTip': mcp_prescription.get('gearTip'),
+        }
     if isinstance(joint_fb, dict) and joint_fb.get('success'):
-        reps = joint_fb.get('targetReps') or [10, 12]
-        locked_facts.append(
-            f"已執行 Tier {joint_fb.get('tier')} 關節安全降階：停止「{joint_fb.get('previousExercise')}」，"
-            f"替換為【{joint_fb.get('swappedExercise')}】{joint_fb.get('convertedWeight')}kg × {reps[0]}–{reps[1]}下，並寫入永久保護例外。"
-        )
+        mcp_result_obj['jointFallback'] = {
+            'tier': joint_fb.get('tier'),
+            'stopped': joint_fb.get('previousExercise'),
+            'replacedWith': joint_fb.get('swappedExercise'),
+            'weightKg': joint_fb.get('convertedWeight'),
+            'reps': joint_fb.get('targetReps'),
+        }
     if isinstance(workout_upd, dict) and workout_upd.get('success'):
-        locked_facts.append(
-            f"已更新課表：{workout_upd.get('exerciseName')} 改為 {workout_upd.get('weightKg')}kg × {workout_upd.get('sets')} 組。"
-        )
+        mcp_result_obj['workoutUpdated'] = {
+            'exercise': workout_upd.get('exerciseName'),
+            'weightKg': workout_upd.get('weightKg'),
+            'sets': workout_upd.get('sets'),
+        }
     if isinstance(meal_log, dict) and meal_log.get('success'):
-        locked_facts.append(
-            f"已記低飲食：{meal_log.get('mealName')}（蛋白質 {meal_log.get('protein')}g、{meal_log.get('calories')} kcal）。"
-        )
+        mcp_result_obj['mealLogged'] = {
+            'meal': meal_log.get('mealName'),
+            'proteinG': meal_log.get('protein'),
+            'calories': meal_log.get('calories'),
+        }
     if isinstance(nut_status, dict) and nut_status.get('success'):
-        locked_facts.append(
-            f"精準資料庫營養統計：今日已攝取蛋白質 {nut_status.get('proteinConsumed')}g / 目標 {nut_status.get('proteinTarget')}g，"
-            f"仲差（還差）精準 {nut_status.get('proteinGapG')}g 蛋白質（熱量 {nut_status.get('consumedCalories')}/{nut_status.get('targetCalories')} kcal）。"
-        )
-    locked_txt = "；".join(locked_facts)
+        mcp_result_obj['nutritionToday'] = {
+            'proteinConsumedG': nut_status.get('proteinConsumed'),
+            'proteinTargetG': nut_status.get('proteinTarget'),
+            'proteinGapG': nut_status.get('proteinGapG'),
+            'caloriesConsumed': nut_status.get('consumedCalories'),
+            'caloriesTarget': nut_status.get('targetCalories'),
+        }
+    mcp_result_json = json.dumps(mcp_result_obj, ensure_ascii=False) if mcp_result_obj else '{}'
 
     rag_top_k = 0 if (sem_intent_name == 'GENERAL_CHAT' or diag_hold) else (1 if sem_intent_name in ('SKIP_OR_REST', 'LOG_MEAL') else 2)
     rag_hits = []
@@ -4094,65 +4625,66 @@ def prepare_coach_ollama_request(user_id: str, user_message: str, agent_role: st
             rag_hits = rag_diag.get('results', [])
             rag_warnings.extend(rag_diag.get('warnings', []))
     rag_txt = "；".join([
-        f"[{h.get('uri', h.get('id', 'kb'))}] {h['title']}:{str(h.get('recommendation', ''))[:85]}"
+        f"{h['title']}:{str(h.get('recommendation', ''))[:70]}"
         for h in rag_hits
-    ])
+    ]) or "無"
 
     workout_day_state = resolve_workout_day_state(sem_intent_name, runtime_context)
-    compact_profile = _format_compact_profile(coach_profile)
     compact_runtime = _format_compact_runtime(runtime_context, sem_intent_name)
+    is_safety_or_pain = bool(joint_fb or diag_hold or has_safety_risk_keyword(user_message) or (isinstance(mcp_prescription, dict) and mcp_prescription.get('prRejected')))
 
     if diag_hold:
-        role_note = "身分：先診斷後處方教練。嚴禁擅自修改課表、重量或組數，只反問一個簡短精準的診斷問題（釐清是睡眠不足／血糖低，還是特定關節或肌群不適），句尾帶問號。"
+        role_note = "先診斷後處方：禁止改課表或重量，只反問一個簡短診斷問題（句尾帶問號）。"
+    elif workout_day_state == 'REST_OR_SKIPPED':
+        role_note = "學員今日休息不練：溫暖認同並提醒補水早睡，嚴禁催促去練。"
     elif agent_role in ('DIET_AGENT', 'NUTRITION_AGENT'):
-        role_note = "身分：飲食營養顧問，只回答飲食、熱量、蛋白質與下餐建議，必須精準報出資料庫計算出的還差克數，嚴禁扯重訓動作或組數。"
-    elif agent_role == 'RECOVERY_AGENT':
-        role_note = "身分：休息恢復顧問，只給休息/恢復/睡眠建議，不主動推銷或催促重訓。"
-    elif agent_role == 'TRAINING_AGENT':
-        role_note = "身分：訓練顧問，專注課表、重量與關節安全，避開受傷部位。"
+        role_note = "飲食重點：只講飲食、熱量與蛋白質缺口克數，不扯重訓。"
     else:
-        role_note = "身分：私人教練，簡潔回答問題並延續上下文，必須 100% 採用鎖定數據。"
-
-    if workout_day_state == 'REST_OR_SKIPPED':
-        gate_note = "狀態：學員今日決定休息不練。請溫暖認同並提醒早點休息補水，嚴禁催促訓練、嚴禁說「還是去練一下/撐一下/做幾組/等會兒訓練」。"
-    elif sem_intent_name == 'LOG_MEAL' and workout_day_state not in ('ACTIVE', 'SCHEDULED'):
-        gate_note = f"狀態：{workout_day_state}，嚴禁腦補「等一下要訓練」。"
-    else:
-        gate_note = f"意圖:{sem_intent_name}({workout_day_state})"
+        role_note = f"狀態：{compact_runtime}｜記憶：{memories_txt}"
 
     if lang_key == 'en':
         system_prompt = (
-            f"You are Coach {coach_name} ({agent_role}). Reply in warm, natural American English using 1–2 short spoken sentences (no bullets, no markdown, do not read kb:// URIs aloud).\n"
-            f"{role_note} {gate_note}\n"
-            f"Profile: {compact_profile}\nMemories: {memories_txt}\nStatus: {compact_runtime}"
-            + (f"\nLocked Facts (use exact numbers): {locked_txt}" if locked_txt else "")
-            + (f"\nBriefs: {briefs_txt}" if briefs_txt != "無" else "")
-            + (f"\nRAG: {rag_txt}" if rag_txt else "")
+            f"You are HoldOn Coach's voice trainer ({coach_name}, style: {coach_style}).\n"
+            "Your only job is to speak the backend-calculated result or knowledge like a real trainer standing next to the user.\n"
+            "Rules:\n"
+            "1. 1-2 spoken sentences only, 12-30 words max (up to 40 words for injury warnings).\n"
+            "2. Pure spoken plain text ONLY. No Markdown, no emoji, no parentheses.\n"
+            "3. Keep the first clause short (4-8 words) ending in comma or period so TTS starts instantly.\n"
+            "4. NEVER do math. Copy ALL numbers from mcp_result_json verbatim.\n"
+            "5. Jump straight to the point—never say 'As an AI coach'.\n"
+            f"mcp_result_json: {mcp_result_json}\n"
+            f"rag_context: {rag_txt}\n"
+            f"{role_note}"
         )
     else:
+        cantonese_note = "用自然廣東話口語回覆。" if lang_key == 'yue' else "用自然繁體中文口語回覆，禁簡體字。"
         system_prompt = (
-            f"你是HoldOn真人私人教練「{coach_name}」，一律用標準繁體中文國語書面語回覆（必須聽懂廣東話輸入，但回覆嚴禁使用「嘅、唔、咗、啲、係、冇、睇、開波、搞掂、尋晚、依家、咩」等廣東話助詞與口語、所有重量／組數／蛋白質克數必須用阿拉伯數字配單位例如 60kg、3組、62g，禁Markdown星號條列、禁MCP/JSON/kb://等術語），像真人面對面講2–3短句、直切重點、絕不離題或亂編數字。\n"
-            f"{role_note} {gate_note}\n"
-            f"個人資料：{compact_profile}\n記憶：{memories_txt}\n狀態：{compact_runtime}"
-            + (f"\n鎖定處方與資料庫數字（動作/kg/下數/組數/蛋白質克數必須100%照用，嚴禁自行增減）：{locked_txt}" if locked_txt else "")
-            + (f"\n顧問意見：{briefs_txt}" if briefs_txt != "無" else "")
-            + (f"\n科學參考：{rag_txt}" if rag_txt else "")
+            f"你是 HoldOn Coach 的專屬語音健身教練（當前人設：{coach_name}，語氣風格：{coach_style}）。\n"
+            f"你的唯一任務，是把後端系統已經計算好的結果（{mcp_result_json}）或查詢到的知識（{rag_txt}），用最自然、像真人教練站在旁邊講話的口吻轉述給學員。{cantonese_note}\n"
+            "嚴格規則（違反會導致語音卡頓與爆預算）：\n"
+            "1. 長度硬限制：每次回覆只能 1 至 2 句口語，總字數嚴格控制在 20 至 45 字內（除非涉及傷患警示，最多放寬至 60 字）。\n"
+            "2. 純口語、禁格式：只輸出可以直接朗讀的純文字。禁止使用 Markdown（如星號、條列、標題）、禁止 Emoji、禁止括號補充說明。\n"
+            "3. 標點切句優化：第一句請控制在 8 至 15 字內並以逗號或句號結束，方便語音系統立刻開始發聲。\n"
+            "4. 絕不自行算數：所有重量、組數、卡路里數字必須 100% 照搬 mcp_result_json，不得自行加減或修改安全降載建議；若無數字則不要亂猜。\n"
+            "5. 語氣自然：不要每次都講「好的，沒問題」「身為你的AI教練」，直接切入重點，像熟人對話。\n"
+            f"補充狀態：{role_note}"
+            + (f"｜顧問摘要：{briefs_txt}" if briefs_txt != "無" else "")
         )
 
     mem_keys_set = {str(m.get('mem_key', '')).lower() for m in bundle['memories']}
     q_low = (user_message or '').lower()
     gear_spotlight = ""
     if any(k in mem_keys_set for k in ('small_frame', 'wrist_pain')) and any(w in q_low for w in ['推', '胸', '臥推', '肩', 'bench', 'press', 'push']):
-        gear_spotlight = "必答：提醒戴「護腕」穩定手腕！\n"
+        gear_spotlight = "必答：順帶提醒戴護腕穩定手腕。\n"
     elif 'grip_bottleneck' in mem_keys_set and any(w in q_low for w in ['背', '拉', '划船', '硬舉', '手先酸', '握', 'pull', 'row', 'deadlift']):
-        gear_spotlight = "必答：提醒正式組上「拉力帶」！\n"
+        gear_spotlight = "必答：順帶提醒正式組用拉力帶。\n"
 
     ollama_messages = [{'role': 'system', 'content': gear_spotlight + system_prompt}]
     ollama_messages.extend(clean_history)
     ollama_messages.append({'role': 'user', 'content': user_message})
 
     is_small_model = '3b' in effective_local_model.lower() or '1.5b' in effective_local_model.lower()
-    max_tokens = 95 if is_fast_general else 140
+    max_tokens = 115 if is_safety_or_pain else 85
     payload = {
         'model': effective_local_model,
         'messages': ollama_messages,
@@ -4231,6 +4763,8 @@ def chat_with_ollama_coach(user_id: str, user_message: str, agent_role: str, run
         semantic_intent=semantic_intent, coach_persona=coach_persona, mcp_orch=mcp_orch
     )
     _begin_live_chat()
+    t_llm0 = time.perf_counter()
+    usage_buf = {}
     try:
         llm_res = chat_with_cloud_or_local(
             prep['payload']['messages'],
@@ -4241,11 +4775,21 @@ def chat_with_ollama_coach(user_id: str, user_message: str, agent_role: str, run
             force_local=force_local,
             timeout=15.0,
             num_ctx=prep['payload']['options']['num_ctx'],
+            usage_out=usage_buf,
         )
     finally:
         _end_live_chat()
+    llm_ms = (time.perf_counter() - t_llm0) * 1000.0
     t_first = now_ms()
     reply = sanitize_coach_reply(llm_res.get('content', ''), prep['lang_key'])
+    log_api_usage(
+        user_id,
+        'coach_chat',
+        llm_res.get('model') or prep['model_name'] or get_gemini_chat_model(),
+        usage_buf.get('input_tokens', 0),
+        usage_buf.get('output_tokens', 0),
+        llm_ms,
+    )
     all_warnings = _dedupe_warnings(list(prep.get('rag_warnings') or []) + list(llm_res.get('warnings') or []))
     rag_titles = [h['title'] for h in prep['rag_hits']]
     rag_uris = [h.get('uri', '') for h in prep['rag_hits'] if h.get('uri')]
@@ -4272,7 +4816,7 @@ def chat_with_ollama_coach(user_id: str, user_message: str, agent_role: str, run
     }
 
 
-def _open_coach_token_stream(prep: dict, force_local: bool = False):
+def _open_coach_token_stream(prep: dict, force_local: bool = False, usage_out: dict = None):
     """
     Try Cloud LLM SSE stream first (unless force_local=True or cooling down);
     on quota/429/error before first token, mark cooldown and seamlessly open Local Ollama stream.
@@ -4301,9 +4845,11 @@ def _open_coach_token_stream(prep: dict, force_local: bool = False):
                 })
                 continue
             try:
-                it = iter(stream_cloud_llm_chat(prov, messages, max_tokens=max_tokens, temperature=0.4, timeout=20.0))
+                it = iter(stream_cloud_llm_chat(prov, messages, max_tokens=max_tokens, temperature=0.4, timeout=20.0, usage_out=usage_out))
                 first_tok = next(it, None)
                 if first_tok is not None:
+                    if isinstance(usage_out, dict):
+                        usage_out['model'] = prov['model']
                     return first_tok, it, f"cloud:{pname}", warnings
                 CLOUD_QUOTA_GUARD.release_on_failure(pname, 'chat')
             except urllib.error.HTTPError as he:
@@ -4453,10 +4999,13 @@ def stream_ollama_coach_sse(handler, user_id: str, user_message: str, agent_role
     in_think = False
     t_first_response = None
     _begin_live_chat()
+    t_stream0 = time.perf_counter()
+    stream_usage = {'input_tokens': 0, 'output_tokens': 0, 'model': get_gemini_chat_model()}
+    usage_guard = check_user_monthly_soft_cap(user_id)
     llm_backend = 'local:ollama'
     deg_warnings = _dedupe_warnings(prep.get('rag_warnings') or [])
     try:
-        first_tok, rest_iter, llm_backend, stream_warnings = _open_coach_token_stream(prep, force_local=force_local)
+        first_tok, rest_iter, llm_backend, stream_warnings = _open_coach_token_stream(prep, force_local=force_local, usage_out=stream_usage)
         deg_warnings = _dedupe_warnings(stream_warnings)
         write_sse('meta', {
             'traceId': trace_id,
@@ -4464,6 +5013,8 @@ def stream_ollama_coach_sse(handler, user_id: str, user_message: str, agent_role
             'qwenVoice': qwen_voice,
             'outputLang': prep['lang_key'],
             'llmBackend': llm_backend,
+            'textOnlyMode': bool(usage_guard.get('textOnlyMode')),
+            'usageGuard': usage_guard,
             'semanticIntent': semantic_intent,
             'mcpTelemetry': mcp_telemetry,
             'mcpPrescription': mcp_prescription,
@@ -4514,6 +5065,42 @@ def stream_ollama_coach_sse(handler, user_id: str, user_message: str, agent_role
         _end_live_chat()
 
     final_reply = sanitize_coach_reply(''.join(full_raw), prep['lang_key'])
+    stream_elapsed_ms = (time.perf_counter() - t_stream0) * 1000.0
+    in_tok_est = int(stream_usage.get('input_tokens') or max(1, sum(len(str(m.get('content', ''))) for m in prep['payload']['messages']) // 2))
+    out_tok_est = int(stream_usage.get('output_tokens') or max(1, len(final_reply) // 2))
+    log_api_usage(user_id, 'coach_stream', stream_usage.get('model') or llm_backend, in_tok_est, out_tok_est, stream_elapsed_ms)
+
+    # Auto-learn safe standard log commands into user_utterance_cache so future repeats hit Fast-Track (0 LLM)
+    dec_sig = (semantic_intent or {}).get('decisionSignals') if isinstance(semantic_intent, dict) else {}
+    can_cache = bool(
+        not has_safety_risk_keyword(user_message)
+        and not (isinstance(dec_sig, dict) and dec_sig.get('has_joint_pain'))
+        and (not dec_sig or dec_sig.get('cacheable_command', True))
+        and not (mcp_orch or {}).get('jointFallback')
+        and not (mcp_orch or {}).get('diagnosticHold')
+    )
+    if can_cache and isinstance(mcp_orch, dict):
+        wu = mcp_orch.get('workoutUpdate')
+        ml = mcp_orch.get('mealLogged')
+        if isinstance(wu, dict) and wu.get('success') and wu.get('exerciseId'):
+            upsert_user_utterance_cache(user_id, user_message, 'log_workout', 'mcp_update_workout_plan', {
+                'exerciseId': wu.get('exerciseId'),
+                'weightKg': wu.get('weightKg'),
+                'sets': wu.get('sets'),
+                'repsMin': wu.get('repsMin', 8),
+                'repsMax': wu.get('repsMax', 12),
+                'routineName': wu.get('routineName', '快軌訓練紀錄'),
+                'status': 'active',
+            })
+        elif isinstance(ml, dict) and ml.get('success') and ml.get('mealName'):
+            upsert_user_utterance_cache(user_id, user_message, 'log_food', 'mcp_log_meal', {
+                'mealName': ml.get('mealName'),
+                'calories': ml.get('calories'),
+                'protein': ml.get('protein'),
+                'carbs': ml.get('carbs', 0),
+                'fat': ml.get('fat', 0),
+            })
+
     if final_reply:
         append_conversation_log(user_id, 'assistant', final_reply, agent=coach_name, route=str((semantic_intent or {}).get('intent') or ''))
     t_done = now_ms()
@@ -4537,6 +5124,8 @@ def stream_ollama_coach_sse(handler, user_id: str, user_message: str, agent_role
         'qwenVoice': qwen_voice,
         'outputLang': prep['lang_key'],
         'llmBackend': llm_backend,
+        'textOnlyMode': bool(usage_guard.get('textOnlyMode')),
+        'usageGuard': usage_guard,
         'semanticIntent': semantic_intent,
         'ragTitles': rag_titles,
         'ragUris': rag_uris,
@@ -4817,10 +5406,13 @@ def transcribe_wav_bytes(wav_bytes: bytes, stt_lang: str = 'cmn-Hant-TW', output
 
 class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
     def end_headers(self):
-        if hasattr(self, 'path') and (self.path == '/' or self.path.endswith('.html') or ('?' in self.path and '.html' in self.path)):
-            self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
-            self.send_header('Pragma', 'no-cache')
-            self.send_header('Expires', '0')
+        if hasattr(self, 'path'):
+            if self.path == '/' or self.path.endswith('.html') or ('?' in self.path and '.html' in self.path):
+                self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
+                self.send_header('Pragma', 'no-cache')
+                self.send_header('Expires', '0')
+            elif self.path.startswith('/assets/audio/'):
+                self.send_header('Cache-Control', 'public, max-age=604800')
         super().end_headers()
 
     def send_json(self, status_code: int, payload: dict, extra_headers: dict = None):
@@ -5539,10 +6131,11 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
                     semantic_intent = intent_to_agent_routing(sem_in)
                     t_jev_done = int(data.get('tJevDone')) if data.get('tJevDone') is not None else now_ms()
                 else:
-                    semantic_intent = classify_semantic_intent(msg, history=history, runtime_context=context)
+                    semantic_intent = classify_semantic_intent(msg, history=history, runtime_context=context, user_id=target_uid)
                     t_jev_done = now_ms()
 
-                has_joint_cue = bool(mcp_protocol.extract_joint_and_pain(msg)[0])
+                dec_pain = bool(((semantic_intent.get('decisionSignals') or {}).get('has_joint_pain')))
+                has_joint_cue = bool(mcp_protocol.extract_joint_and_pain(msg)[0]) or has_safety_risk_keyword(msg) or dec_pain
                 if semantic_intent.get('intent') == 'GENERAL_CHAT' and has_joint_cue:
                     semantic_intent = intent_to_agent_routing({'intent': 'MODIFY_ACTIVE_WORKOUT', 'confidence': 0.92, 'requires_prescription': True})
 
@@ -5653,10 +6246,11 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
                     semantic_intent = intent_to_agent_routing(sem_in)
                     t_jev_done = int(data.get('tJevDone')) if data.get('tJevDone') is not None else now_ms()
                 else:
-                    semantic_intent = classify_semantic_intent(msg, history=history, runtime_context=context)
+                    semantic_intent = classify_semantic_intent(msg, history=history, runtime_context=context, user_id=target_uid)
                     t_jev_done = now_ms()
 
-                has_joint_cue = bool(mcp_protocol.extract_joint_and_pain(msg)[0])
+                dec_pain = bool(((semantic_intent.get('decisionSignals') or {}).get('has_joint_pain')))
+                has_joint_cue = bool(mcp_protocol.extract_joint_and_pain(msg)[0]) or has_safety_risk_keyword(msg) or dec_pain
                 if semantic_intent.get('intent') == 'GENERAL_CHAT' and has_joint_cue:
                     semantic_intent = intent_to_agent_routing({'intent': 'MODIFY_ACTIVE_WORKOUT', 'confidence': 0.92, 'requires_prescription': True})
 
@@ -5691,76 +6285,8 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
                 )
                 mcp_telemetry = (mcp_orch or {}).get('telemetry')
 
-                # Cloud voice-enabled model strictly configured via backend .env
-                omni_key = get_dashscope_api_key()
-                if omni_key and not bool(data.get('forceLocal')) and not (mcp_orch or {}).get('diagnosticHold'):
-                    try:
-                        bundle = fetch_user_context_bundle(target_uid)
-                        mem_txt = "\n".join([f"- [{m['category']}] {m['content']}" for m in bundle['memories']]) or "（無）"
-                        persona_note = (
-                            f"You are Coach {coach_name}, a real human personal trainer ({agent_role}). Always refer to yourself as {coach_name}."
-                            if lang_key == 'en'
-                            else f"你是私人教練「{coach_name}」（{agent_role}）。自稱或自我介紹時一律只用「{coach_name}」，嚴禁用任何英文代號。"
-                        )
-                        sys_txt = (
-                            f"{persona_note} "
-                            f"Output Language: {'American English' if lang_key == 'en' else 'Standard Written Traditional Chinese (繁體中文國語書面語，嚴禁使用任何廣東話口語詞彙與簡體字)'}. "
-                            "No AI clichés. Keep replies concise (1-3 spoken sentences). "
-                            f"User Memories: {mem_txt}\nContext: {json.dumps(context, ensure_ascii=False)}"
-                        )
-                        omni_messages = [{'role': 'system', 'content': sys_txt}] + sanitize_chat_history(history) + [{'role': 'user', 'content': msg}]
-                        omni_res = call_qwen_omni_api(omni_messages, lang_key, gender)
-                        if omni_res.get('reply'):
-                            append_conversation_log(target_uid, 'assistant', omni_res['reply'], agent=coach_name, route=semantic_intent.get('intent', ''))
-                            t_first = now_ms()
-                            tele_saved = save_telemetry_log({
-                                'trace_id': trace_id,
-                                'user_id': target_uid,
-                                'source': str(data.get('source') or 'chat'),
-                                'input_text': msg,
-                                't_input_received': t_input_received,
-                                't_jev_done': t_jev_done,
-                                't_mcp_done': t_mcp_done,
-                                't_first_response': t_first,
-                                't_e2e_complete': now_ms(),
-                                'detected_intent': semantic_intent.get('intent', ''),
-                                'triggered_agents': (mcp_orch or {}).get('triggeredAgents', semantic_intent.get('involvedAgents', [])),
-                                'system2_intervened': bool((mcp_orch or {}).get('system2Intervened', False)),
-                                'mcp_tools_called': (mcp_orch or {}).get('mcpToolsCalled', []),
-                                'mcp_write_success': (mcp_orch or {}).get('mcpWriteSuccess'),
-                                'language_mode': lang_key,
-                                'coach_persona': coach_name,
-                                'status': 'ok',
-                            })
-                            out_payload = {
-                                'success': True,
-                                'traceId': trace_id,
-                                'reply': omni_res['reply'],
-                                'coachName': coach_name,
-                                'qwenVoice': qwen_voice,
-                                'outputLang': lang_key,
-                                'semanticIntent': semantic_intent,
-                                'triggeredAgents': (mcp_orch or {}).get('triggeredAgents', semantic_intent.get('involvedAgents', [])),
-                                'system2Intervened': bool((mcp_orch or {}).get('system2Intervened', False)),
-                                'multiAiSyncTriggered': bool((mcp_orch or {}).get('multiAiSyncTriggered', False)),
-                                'mcpToolsCalled': (mcp_orch or {}).get('mcpToolsCalled', []),
-                                'mcpPrescription': effective_prescription,
-                                'jointFallback': (mcp_orch or {}).get('jointFallback'),
-                                'workoutUpdate': (mcp_orch or {}).get('workoutUpdate'),
-                                'mealLogged': (mcp_orch or {}).get('mealLogged'),
-                                'nutritionStatus': (mcp_orch or {}).get('nutritionStatus'),
-                                'diagnosticHold': (mcp_orch or {}).get('diagnosticHold'),
-                                'mcpTelemetry': mcp_telemetry,
-                                'telemetryTimestamps': tele_saved,
-                            }
-                            if omni_res.get('audioBytes'):
-                                out_payload['audioBase64'] = base64.b64encode(omni_res['audioBytes']).decode('ascii')
-                                out_payload['audioFormat'] = 'wav'
-                            self.send_json(200, out_payload)
-                            return
-                    except Exception as omni_err:
-                        print(f"[Cloud voice fallback to local chat] {omni_err}")
-
+                # Unified Flash-Lite pipeline (legacy Omni chat branch removed)
+                usage_guard = check_user_monthly_soft_cap(target_uid)
                 out = chat_with_ollama_coach(
                     target_uid, msg, agent_role, context,
                     output_lang=lang_key, gender=gender, history=history,
@@ -5802,6 +6328,8 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
                     'coachName': eff_coach,
                     'qwenVoice': out.get('qwenVoice') or qwen_voice,
                     'outputLang': eff_lang,
+                    'textOnlyMode': bool(usage_guard.get('textOnlyMode')),
+                    'usageGuard': usage_guard,
                     'semanticIntent': semantic_intent,
                     'triggeredAgents': (mcp_orch or {}).get('triggeredAgents', semantic_intent.get('involvedAgents', [])),
                     'system2Intervened': bool((mcp_orch or {}).get('system2Intervened', False)),
@@ -5901,30 +6429,171 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
             )
             self.send_json(200, {'success': True, 'workout': saved})
 
-        elif self.path.startswith('/api/live/token'):
+        elif self.path.startswith('/api/stt/stream-token'):
             sess_uid = self.headers.get('X-User-Id') or data.get('sessionUserId') or ''
             target_uid, status, err = enforce_user_isolation(sess_uid, data.get('userId'), self.headers)
             if err:
-                self.send_json(status, {'success': False, 'fallbackToLocalVoice': True, 'error': err})
+                self.send_json(status, {'success': False, 'fallbackToLocalStt': True, 'error': err})
                 return
-            req_model = str(data.get('model') or os.environ.get('GEMINI_LIVE_MODEL') or 'gemini-4-live').strip()
-            tok_res = create_gemini_live_ephemeral_token(model=req_model, user_id=target_uid)
+            tok_res = create_stt_stream_token(user_id=target_uid)
             http_status = 200 if tok_res.get('success') else int(tok_res.pop('status', 503))
             tok_res.pop('status', None)
             self.send_json(http_status, tok_res)
 
-        elif self.path.startswith('/api/live/session-end'):
+        elif self.path.startswith('/api/coach/fast-track'):
+            t0 = time.perf_counter()
             sess_uid = self.headers.get('X-User-Id') or data.get('sessionUserId') or ''
             target_uid, status, err = enforce_user_isolation(sess_uid, data.get('userId'), self.headers)
             if err:
                 self.send_json(status, {'success': False, 'error': err})
                 return
-            try:
-                dur_sec = max(0.0, min(720.0, float(data.get('durationSec') or 0.0)))
-            except Exception:
-                dur_sec = 0.0
-            CLOUD_QUOTA_GUARD.reconcile_live_minutes(reserved_minutes=12.0, actual_minutes=dur_sec / 60.0)
-            self.send_json(200, {'success': True, 'reconciledDurationSec': round(dur_sec, 1)})
+            msg = str(data.get('message', '')).strip()
+            if not msg:
+                self.send_json(400, {'success': False, 'error': 'Empty message'})
+                return
+            usage_guard = check_user_monthly_soft_cap(target_uid)
+            # Layer 0: Safety keyword whitelist MUST bypass cache & fast-track strictly!
+            if has_safety_risk_keyword(msg):
+                self.send_json(200, {
+                    'success': True,
+                    'matched': False,
+                    'safetyBypass': True,
+                    'reason': 'safety_keyword_detected',
+                    'llmCalls': 0,
+                    'usageGuard': usage_guard,
+                    'elapsedMs': round((time.perf_counter() - t0) * 1000.0, 2),
+                })
+                return
+
+            ctx = data.get('context') if isinstance(data.get('context'), dict) else {}
+            workout_ctx = ctx.get('workout') if isinstance(ctx.get('workout'), dict) else {}
+            saved_routines = ctx.get('savedRoutines') if isinstance(ctx.get('savedRoutines'), list) else []
+
+            cached = lookup_user_utterance_cache(target_uid, msg)
+            cache_hit = cached is not None
+            intent_type = ''
+            tool_name = ''
+            payload = {}
+
+            if cached:
+                intent_type = cached['intentType']
+                tool_name = cached['toolName']
+                payload = cached['payload']
+            else:
+                timer_cmd = parse_rest_timer_command(msg)
+                if timer_cmd:
+                    intent_type = 'start_timer'
+                    tool_name = 'local_rest_timer'
+                    payload = timer_cmd
+                else:
+                    wo_mut = mcp_protocol.parse_explicit_workout_mutation(msg, workout_ctx, saved_routines)
+                    if wo_mut:
+                        intent_type = 'log_workout'
+                        tool_name = 'mcp_update_workout_plan'
+                        payload = {
+                            'exerciseId': wo_mut['exerciseId'],
+                            'weightKg': wo_mut['weightKg'],
+                            'sets': wo_mut['sets'],
+                            'routineName': str(workout_ctx.get('routineName') or '快軌訓練紀錄'),
+                            'status': 'active',
+                        }
+                    else:
+                        meal_mut = mcp_protocol.parse_explicit_meal_log(msg)
+                        if meal_mut:
+                            intent_type = 'log_food'
+                            tool_name = 'mcp_log_meal'
+                            payload = dict(meal_mut)
+
+            if not tool_name:
+                self.send_json(200, {
+                    'success': True,
+                    'matched': False,
+                    'safetyBypass': False,
+                    'cacheHit': False,
+                    'llmCalls': 0,
+                    'usageGuard': usage_guard,
+                    'elapsedMs': round((time.perf_counter() - t0) * 1000.0, 2),
+                })
+                return
+
+            if tool_name == 'local_rest_timer':
+                secs = int(payload.get('seconds') or 90)
+                mcp_res = {'success': True, 'seconds': secs, 'message': f'已啟動 {secs} 秒休息計時 ✓'}
+                undo_tok = register_undo_action(target_uid, tool_name, {'seconds': secs})
+                card_title = '休息計時已啟動'
+                card_summary = f'倒數 {secs} 秒'
+            else:
+                role = 'DIET_AGENT' if tool_name == 'mcp_log_meal' else 'TRAINING_AGENT'
+                rpc_out = MCP_SERVER.handle_jsonrpc(
+                    {
+                        'jsonrpc': '2.0',
+                        'id': 'fast-track',
+                        'method': 'tools/call',
+                        'params': {'name': tool_name, 'arguments': payload, 'agentRole': role},
+                    },
+                    auth_ctx={'sessionUserId': target_uid, 'agentRole': role, 'headers': self.headers},
+                )
+                if not isinstance(rpc_out, dict) or rpc_out.get('error'):
+                    err_msg = ((rpc_out or {}).get('error') or {}).get('message') or 'MCP fast-track execution failed'
+                    self.send_json(200, {'success': True, 'matched': False, 'error': err_msg, 'llmCalls': 0})
+                    return
+                res_obj = rpc_out.get('result') or {}
+                if isinstance(res_obj.get('structuredContent'), dict):
+                    mcp_res = res_obj['structuredContent']
+                elif res_obj.get('content'):
+                    try:
+                        mcp_res = json.loads(res_obj['content'][0].get('text', '{}'))
+                    except Exception:
+                        mcp_res = {'success': True}
+                else:
+                    mcp_res = res_obj
+                undo_tok = register_undo_action(target_uid, tool_name, {
+                    'recordId': mcp_res.get('recordId'),
+                    'dietLogId': mcp_res.get('dietLogId'),
+                    'workoutLogId': mcp_res.get('workoutLogId'),
+                    'wasInsert': mcp_res.get('wasInsert', True),
+                    'previousSnapshot': mcp_res.get('previousSnapshot'),
+                })
+                if tool_name == 'mcp_log_meal':
+                    card_title = '飲食已快速入庫'
+                    card_summary = f"{mcp_res.get('mealName', '')} · {mcp_res.get('protein', 0)}g 蛋白 · {mcp_res.get('calories', 0)} kcal"
+                else:
+                    card_title = '課表已快速更新'
+                    card_summary = f"{mcp_res.get('exerciseName', '')} · {mcp_res.get('weightKg', 0)}kg × {mcp_res.get('sets', 0)} 組"
+
+            upsert_user_utterance_cache(target_uid, msg, intent_type, tool_name, payload)
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            log_api_usage(target_uid, 'fast_track', 'cache_hit' if cache_hit else 'deterministic_rule', 0, 0, elapsed_ms)
+            self.send_json(200, {
+                'success': True,
+                'matched': True,
+                'safetyBypass': False,
+                'cacheHit': cache_hit,
+                'hitCount': (cached or {}).get('hitCount', 1),
+                'intentType': intent_type,
+                'toolName': tool_name,
+                'payload': payload,
+                'mcpResult': mcp_res,
+                'cardTitle': card_title,
+                'cardSummary': card_summary,
+                'undoToken': undo_tok,
+                'undoWindowSec': 5,
+                'playChime': '/assets/audio/confirm_ding.wav',
+                'llmCalls': 0,
+                'usageGuard': usage_guard,
+                'elapsedMs': elapsed_ms,
+            })
+
+        elif self.path.startswith('/api/coach/undo'):
+            sess_uid = self.headers.get('X-User-Id') or data.get('sessionUserId') or ''
+            target_uid, status, err = enforce_user_isolation(sess_uid, data.get('userId'), self.headers)
+            if err:
+                self.send_json(status, {'success': False, 'error': err})
+                return
+            undo_res = execute_undo_action(target_uid, data.get('undoToken', ''))
+            http_status = 200 if undo_res.get('success') else int(undo_res.pop('status', 400))
+            undo_res.pop('status', None)
+            self.send_json(http_status, undo_res)
 
         elif self.path.startswith('/api/admin/e2e/run'):
             if not verify_admin_token(self.headers):
@@ -6057,15 +6726,27 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
             bootstrap_data = fetch_user_bootstrap_payload(target_uid)
             self.send_json(200, {'success': True, **bootstrap_data})
 
+        elif parsed.path == '/api/usage/summary':
+            sess_uid = self.headers.get('X-User-Id') or params.get('sessionUserId', [''])[0]
+            req_uid = params.get('userId', [''])[0]
+            target_uid, status, err = enforce_user_isolation(sess_uid, req_uid, self.headers)
+            if err:
+                self.send_json(status, {'success': False, 'error': err})
+                return
+            self.send_json(200, {'success': True, **get_user_usage_summary(target_uid)})
+
         elif parsed.path == '/api/health':
             cloud_provs = [p['name'] for p in get_configured_cloud_llm_providers()]
             quota_snap = CLOUD_QUOTA_GUARD.get_snapshot()
-            gem_live_throttled = bool((((quota_snap.get('providers') or {}).get('gemini') or {}).get('live') or {}).get('throttled'))
+            gem_ready = bool(get_gemini_api_key()) and (not _is_provider_cooling_down('gemini'))
             self.send_json(200, {
                 'ok': True,
                 'status': 'healthy',
+                'architecture': '4-layer-streaming-dual-track',
                 'cloudProvidersConfigured': cloud_provs,
-                'geminiLiveReady': bool(get_gemini_api_key()) and (not _is_provider_cooling_down('gemini')) and (not gem_live_throttled),
+                'sttStreamReady': gem_ready,
+                'decisionRouterReady': gem_ready,
+                'monthlySoftCapEnabled': get_user_monthly_token_soft_cap() > 0,
                 'cloudCooldowns': get_cloud_cooldown_snapshot(),
                 'quotaGuard': quota_snap,
                 'localModel': discover_ollama_model(PREFERRED_CHAT_MODELS),
@@ -6294,22 +6975,24 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
         rate_str = parse_rate_string(rate)
         pitch_str = '+0Hz'
 
-        # 1. Primary Cloud Qwen3.8-Omni / Qwen3.5-Omni Audio Synthesis when DashScope API key is configured
-        omni_key = get_dashscope_api_key()
-        if omni_key:
+        # 1. Configurable lightweight cloud streaming TTS (e.g. Qwen-Audio-3.1-TTS Next) when DashScope key is configured
+        t_tts0 = time.perf_counter()
+        tts_key = get_dashscope_api_key()
+        if tts_key:
             try:
                 sys_prompt = (
                     "Read the user's coaching sentence naturally and directly like a live personal trainer. "
                     "Do not add extra preamble or explanation."
                 )
-                omni_res = call_qwen_omni_api(
+                tts_res = call_qwen_omni_api(
                     [{'role': 'system', 'content': sys_prompt}, {'role': 'user', 'content': speech_text}],
                     lang_key,
                     gender_key,
-                    api_key=omni_key
+                    api_key=tts_key
                 )
-                audio_bytes = omni_res.get('audioBytes') or b''
+                audio_bytes = tts_res.get('audioBytes') or b''
                 if audio_bytes:
+                    log_api_usage(self.headers.get('X-User-Id') or 'tts', 'tts', get_tts_model(), len(speech_text), 0, (time.perf_counter() - t_tts0) * 1000.0)
                     self.send_response(200)
                     self.send_header('Content-Type', 'audio/wav')
                     self.send_header('Content-Length', str(len(audio_bytes)))
@@ -6320,12 +7003,12 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
                     self.send_header('X-Neural-Voice', fallback_voice_id)
                     self.send_header('X-Neural-Lang', lang_key)
                     self.send_header('X-Neural-Rate', rate_str)
-                    self.send_header('X-TTS-Engine', 'qwen-omni')
+                    self.send_header('X-TTS-Engine', get_tts_model())
                     self.end_headers()
                     self.wfile.write(audio_bytes)
                     return
-            except Exception as omni_err:
-                print(f"[Qwen-Omni TTS fallback to Edge Neural] {omni_err}")
+            except Exception as tts_err:
+                print(f"[Cloud TTS fallback to Edge Neural] {tts_err}")
 
         # 2. High-Naturalness Local Neural TTS Relay (preserving exact Qwen-Omni voice mapping metadata)
         cache_key = hashlib.md5(f"v3::{qwen_voice_id}::{fallback_voice_id}::{rate_str}::{pitch_str}::{speech_text}".encode('utf-8')).hexdigest()
@@ -6357,6 +7040,7 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
         try:
             with open(cache_file, 'rb') as f:
                 audio_bytes = f.read()
+            log_api_usage(self.headers.get('X-User-Id') or 'tts', 'tts', 'edge-neural-cache' if not need_synth else 'edge-neural', len(speech_text), 0, (time.perf_counter() - t_tts0) * 1000.0)
 
             self.send_response(200)
             self.send_header('Content-Type', 'audio/mpeg')

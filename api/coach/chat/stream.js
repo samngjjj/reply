@@ -1,19 +1,24 @@
 import {
   buildCoachSystemPrompt,
+  classifyWithGeminiDecisions,
   formatGeminiHistory,
+  hasSafetyRiskKeyword,
   normalizeLang,
   openCloudStreamWithFallback,
   readJsonBody,
   resolvePersona,
+  sanitizeCoachReply,
   setCors,
 } from '../../_lib/gemini.js';
 import {
   appendChatTurn,
   buildDeterministicCoachReply,
+  checkUserMonthlySoftCap,
   enforceUserIsolation,
   evaluateServerCoachOrchestration,
   getStatelessRecentTurns,
   getStoreLists,
+  logApiUsage,
   recordTelemetry,
 } from '../../_lib/isolation.js';
 
@@ -48,9 +53,14 @@ export default async function handler(req, res) {
   const coachPersonaReq = String(data.coachPersona || data.coachName || '').trim();
   const { langKey, coachName } = resolvePersona(autoLang, gender, coachPersonaReq);
 
+  const tStart = Date.now();
+  const usageGuard = checkUserMonthlySoftCap(userId);
+  const decSig = await classifyWithGeminiDecisions(msg);
+  if (decSig) logApiUsage(userId, 'jev_decision', decSig.model, decSig.inputTokens || 0, 0, decSig.latencyMs || 0);
+
   const statelessHistory = getStatelessRecentTurns(userId, 4);
   appendChatTurn(userId, 'user', msg, data.agentRole || 'SUPERVISOR_AGENT');
-  const orch = evaluateServerCoachOrchestration(userId, msg, data.agentRole || 'SUPERVISOR_AGENT');
+  const orch = evaluateServerCoachOrchestration(userId, msg, data.agentRole || 'SUPERVISOR_AGENT', { decisionSignals: decSig || {} });
   const lists = getStoreLists(userId);
   const isolatedContext = {
     ...(data.context || {}),
@@ -78,10 +88,10 @@ export default async function handler(req, res) {
     mcpToolsCalled: orch.mcpToolsCalled,
   };
 
-  const tStart = Date.now();
   if (data.forceLocal || orch.jointFallback) {
-    const reply = buildDeterministicCoachReply(langKey, coachName, orch, msg);
+    const reply = sanitizeCoachReply(buildDeterministicCoachReply(langKey, coachName, orch, msg), langKey);
     appendChatTurn(userId, 'assistant', reply, coachName);
+    logApiUsage(userId, 'coach_stream', 'system2:safety', 0, 0, Date.now() - tStart);
     recordTelemetry(userId, {
       trace_id: traceId,
       detected_intent: orch.semanticIntent.intent,
@@ -96,6 +106,8 @@ export default async function handler(req, res) {
       outputLang: langKey,
       lang: langKey,
       llmBackend: 'deterministic:safety',
+      textOnlyMode: Boolean(usageGuard.textOnlyMode),
+      usageGuard,
       semanticIntent: orch.semanticIntent,
       mcpPrescription: orch.mcpPrescription,
       jointFallback: orch.jointFallback,
@@ -113,6 +125,8 @@ export default async function handler(req, res) {
       outputLang: langKey,
       lang: langKey,
       llmBackend: 'deterministic:safety',
+      textOnlyMode: Boolean(usageGuard.textOnlyMode),
+      usageGuard,
       ragTitles,
       ragUris,
       degradationWarnings,
@@ -125,13 +139,15 @@ export default async function handler(req, res) {
   }
 
   try {
+    const isSafety = Boolean(hasSafetyRiskKeyword(msg) || orch.jointFallback || (orch.mcpPrescription && orch.mcpPrescription.prRejected));
     const systemInstruction = buildCoachSystemPrompt(
       langKey,
       coachName,
       isolatedContext,
       data.agentRole || 'SUPERVISOR_AGENT',
       orch.mcpPrescription || data.mcpPrescription || null,
-      orch.ragResults || []
+      orch.ragResults || [],
+      orch
     );
     const contents = [
       ...formatGeminiHistory(statelessHistory),
@@ -141,7 +157,8 @@ export default async function handler(req, res) {
     const streamRes = await openCloudStreamWithFallback({
       systemInstruction,
       contents,
-      temperature: 0.45,
+      temperature: 0.4,
+      maxOutputTokens: isSafety ? 115 : 85,
     });
     if (Array.isArray(streamRes.warnings) && streamRes.warnings.length > 0) {
       degradationWarnings.push(...streamRes.warnings);
@@ -153,6 +170,8 @@ export default async function handler(req, res) {
       outputLang: langKey,
       lang: langKey,
       llmBackend: streamRes.llmBackend,
+      textOnlyMode: Boolean(usageGuard.textOnlyMode),
+      usageGuard,
       semanticIntent: orch.semanticIntent,
       mcpPrescription: orch.mcpPrescription,
       jointFallback: orch.jointFallback,
@@ -162,7 +181,7 @@ export default async function handler(req, res) {
     });
 
     if (!streamRes.upstream) {
-      const fallbackReply = buildDeterministicCoachReply(langKey, coachName, orch, msg);
+      const fallbackReply = sanitizeCoachReply(buildDeterministicCoachReply(langKey, coachName, orch, msg), langKey);
       appendChatTurn(userId, 'assistant', fallbackReply, coachName);
       writeSse(res, 'delta', { token: fallbackReply });
       writeSse(res, 'done', {
@@ -174,6 +193,8 @@ export default async function handler(req, res) {
         outputLang: langKey,
         lang: langKey,
         llmBackend: streamRes.llmBackend,
+        textOnlyMode: Boolean(usageGuard.textOnlyMode),
+        usageGuard,
         ragTitles,
         ragUris,
         degradationWarnings,
@@ -189,6 +210,8 @@ export default async function handler(req, res) {
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
     let fullReply = '';
+    let inTok = 0;
+    let outTok = 0;
 
     while (true) {
       const { value, done } = await reader.read();
@@ -203,6 +226,14 @@ export default async function handler(req, res) {
         if (!jsonStr || jsonStr === '[DONE]') continue;
         try {
           const parsed = JSON.parse(jsonStr);
+          if (parsed?.usageMetadata) {
+            inTok = Number(parsed.usageMetadata.promptTokenCount || inTok);
+            outTok = Number(parsed.usageMetadata.candidatesTokenCount || outTok);
+          }
+          if (parsed?.usage) {
+            inTok = Number(parsed.usage.prompt_tokens || inTok);
+            outTok = Number(parsed.usage.completion_tokens || outTok);
+          }
           let token = '';
           if (streamRes.kind === 'openai_sse') {
             token = String(parsed?.choices?.[0]?.delta?.content || '');
@@ -220,10 +251,18 @@ export default async function handler(req, res) {
       }
     }
 
-    const finalReply = fullReply.trim() || buildDeterministicCoachReply(langKey, coachName, orch, msg);
+    const finalReply = sanitizeCoachReply(fullReply.trim() || buildDeterministicCoachReply(langKey, coachName, orch, msg), langKey);
     if (!fullReply.trim()) {
       writeSse(res, 'delta', { token: finalReply });
     }
+    logApiUsage(
+      userId,
+      'coach_stream',
+      streamRes.model || streamRes.llmBackend,
+      inTok || Math.max(1, Math.floor(msg.length / 2)),
+      outTok || Math.max(1, Math.floor(finalReply.length / 2)),
+      Date.now() - tStart
+    );
     appendChatTurn(userId, 'assistant', finalReply, coachName);
     recordTelemetry(userId, {
       trace_id: traceId,
@@ -242,6 +281,8 @@ export default async function handler(req, res) {
       outputLang: langKey,
       lang: langKey,
       llmBackend: streamRes.llmBackend,
+      textOnlyMode: Boolean(usageGuard.textOnlyMode),
+      usageGuard,
       ragTitles,
       ragUris,
       degradationWarnings,
@@ -253,7 +294,7 @@ export default async function handler(req, res) {
     });
     return res.end();
   } catch {
-    const fallbackReply = buildDeterministicCoachReply(langKey, coachName, orch, msg);
+    const fallbackReply = sanitizeCoachReply(buildDeterministicCoachReply(langKey, coachName, orch, msg), langKey);
     appendChatTurn(userId, 'assistant', fallbackReply, coachName);
     writeSse(res, 'delta', { token: fallbackReply });
     writeSse(res, 'done', {
@@ -265,6 +306,8 @@ export default async function handler(req, res) {
       outputLang: langKey,
       lang: langKey,
       llmBackend: 'deterministic:fallback',
+      textOnlyMode: Boolean(usageGuard.textOnlyMode),
+      usageGuard,
       ragTitles,
       ragUris,
       degradationWarnings,
