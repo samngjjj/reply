@@ -562,6 +562,29 @@ def init_db():
             )
         """)
         cur.execute("CREATE INDEX IF NOT EXISTS idx_utterance_cache_user_text ON user_utterance_cache(user_id, normalized_text)")
+
+        # Voice Conversation & AI Action Failure Audit Logs
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS voice_interaction_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                log_id TEXT UNIQUE NOT NULL,
+                user_id TEXT NOT NULL,
+                session_id TEXT DEFAULT '',
+                source TEXT DEFAULT 'gemini_live',
+                user_text TEXT DEFAULT '',
+                ai_text TEXT DEFAULT '',
+                tool_calls_json TEXT DEFAULT '[]',
+                status TEXT DEFAULT 'ok',
+                failure_reasons_json TEXT DEFAULT '[]',
+                app_context_json TEXT DEFAULT '{}',
+                user_note TEXT DEFAULT '',
+                resolved INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_voice_logs_uid_created ON voice_interaction_logs(user_id, created_at DESC)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_voice_logs_status ON voice_interaction_logs(status, resolved)")
         conn.commit()
     finally:
         conn.close()
@@ -2212,6 +2235,385 @@ def parse_rest_timer_command(text: str) -> dict | None:
     return None
 
 
+ALLOWED_GEMINI_LIVE_MODELS = {'gemini-4-live'}
+
+
+def create_gemini_live_ephemeral_token(model: str = 'gemini-4-live', user_id: str = '') -> dict:
+    """Provision a short-lived single-session Gemini Live API ephemeral token without exposing GEMINI_API_KEY."""
+    api_key = get_gemini_api_key()
+    if not api_key:
+        return {'success': False, 'status': 503, 'fallbackToLocalVoice': True, 'error': 'GEMINI_API_KEY not configured'}
+
+    target_model = str(model or os.environ.get('GEMINI_LIVE_MODEL') or 'gemini-4-live').strip()
+    if target_model not in ALLOWED_GEMINI_LIVE_MODELS:
+        return {'success': False, 'status': 400, 'fallbackToLocalVoice': True, 'error': f'Unsupported Gemini Live model: {target_model}'}
+
+    if _is_provider_cooling_down('gemini'):
+        return {
+            'success': False,
+            'status': 429,
+            'code': 'LIVE_QUOTA_COOLDOWN',
+            'fallbackToLocalVoice': True,
+            'error': 'Gemini 處於冷卻保護中，已切換本機語音模式',
+        }
+
+    ok, reason = CLOUD_QUOTA_GUARD.try_acquire('gemini', 'live_session', minutes=12.0, user_id=user_id)
+    if not ok:
+        return {
+            'success': False,
+            'status': 429,
+            'code': 'LIVE_QUOTA_RESERVE_REACHED',
+            'fallbackToLocalVoice': True,
+            'error': reason,
+        }
+
+    t0 = time.perf_counter()
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    payload = {
+        'uses': 1,
+        'expireTime': (now_utc + datetime.timedelta(minutes=15)).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'newSessionExpireTime': (now_utc + datetime.timedelta(seconds=60)).strftime('%Y-%m-%dT%H:%M:%SZ'),
+    }
+    req = urllib.request.Request(
+        'https://generativelanguage.googleapis.com/v1beta/auth_tokens',
+        data=json.dumps(payload).encode('utf-8'),
+        headers={'Content-Type': 'application/json', 'x-goog-api-key': api_key},
+        method='POST',
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            resp_data = json.loads(resp.read().decode('utf-8'))
+        token_name = str(resp_data.get('name') or '').strip()
+        if not token_name:
+            CLOUD_QUOTA_GUARD.release_on_failure('gemini', 'live_session', minutes=12.0)
+            return {'success': False, 'status': 503, 'fallbackToLocalVoice': True, 'error': 'Empty ephemeral token response'}
+        log_api_usage(user_id, 'live_session_start', target_model, 0, 0, (time.perf_counter() - t0) * 1000)
+        return {
+            'success': True,
+            'token': token_name,
+            'model': target_model,
+            'wsUrl': (
+                'wss://generativelanguage.googleapis.com/ws/'
+                'google.ai.generativelanguage.v1beta.GenerativeService.'
+                f"BidiGenerateContentConstrained?access_token={urllib.parse.quote(token_name, safe='')}"
+            ),
+            'expiresInSec': 900,
+        }
+    except urllib.error.HTTPError as he:
+        err_body = ''
+        try:
+            err_body = he.read().decode('utf-8', errors='replace')[:300]
+        except Exception:
+            pass
+        print(f"[Gemini Live Token HTTPError {he.code}] {err_body or he.reason}")
+        CLOUD_QUOTA_GUARD.release_on_failure('gemini', 'live_session', minutes=12.0)
+        is_q = _is_quota_error(he, err_body)
+        if is_q:
+            _mark_provider_cooldown('gemini', 300, f"auth_tokens HTTP {he.code}")
+        return {
+            'success': False,
+            'status': 429 if is_q else 503,
+            'code': 'LIVE_UPSTREAM_QUOTA' if is_q else 'LIVE_TOKEN_ERROR',
+            'fallbackToLocalVoice': True,
+            'error': 'Gemini Live 暫時無法取得連線憑證，已自動切換本機語音模式',
+        }
+    except Exception as e:
+        print(f"[Gemini Live Token Error] {e}")
+        CLOUD_QUOTA_GUARD.release_on_failure('gemini', 'live_session', minutes=12.0)
+        return {
+            'success': False,
+            'status': 503,
+            'code': 'LIVE_TOKEN_ERROR',
+            'fallbackToLocalVoice': True,
+            'error': 'Gemini Live 連線初始化失敗，已自動切換本機語音模式',
+        }
+
+
+def _safe_json_loads(raw, fallback):
+    if isinstance(raw, (dict, list)):
+        return raw
+    try:
+        return json.loads(raw or '')
+    except Exception:
+        return fallback
+
+
+def save_voice_interaction_log(user_id: str, payload: dict) -> dict:
+    uid = str(user_id or '').strip()
+    if not uid:
+        return {'success': False, 'error': 'Missing user_id'}
+    p = payload if isinstance(payload, dict) else {}
+    log_id = str(p.get('logId') or p.get('log_id') or f"vlog_{uuid.uuid4().hex[:14]}").strip()
+    session_id = str(p.get('sessionId') or p.get('session_id') or '').strip()[:80]
+    source = str(p.get('source') or 'gemini_live').strip()[:40]
+    user_text = str(p.get('userText') or p.get('user_text') or '')[:4000]
+    ai_text = str(p.get('aiText') or p.get('ai_text') or '')[:4000]
+    tool_calls = p.get('toolCalls') if isinstance(p.get('toolCalls'), list) else _safe_json_loads(p.get('tool_calls_json'), [])
+    status = str(p.get('status') or 'ok').strip()[:40]
+    failure_reasons = p.get('failureReasons') if isinstance(p.get('failureReasons'), list) else _safe_json_loads(p.get('failure_reasons_json'), [])
+    app_context = p.get('appContext') if isinstance(p.get('appContext'), dict) else _safe_json_loads(p.get('app_context_json'), {})
+    user_note = str(p.get('userNote') or p.get('user_note') or '')[:1000]
+    resolved = 1 if p.get('resolved') else 0
+    ts = now_iso()
+    created_at = str(p.get('createdAt') or p.get('created_at') or ts)[:40]
+
+    tc_json = json.dumps(tool_calls, ensure_ascii=False)
+    fr_json = json.dumps(failure_reasons, ensure_ascii=False)
+    ctx_json = json.dumps(app_context, ensure_ascii=False)
+
+    conn = get_db()
+    try:
+        conn.execute(
+            """
+            INSERT INTO voice_interaction_logs (
+                log_id, user_id, session_id, source, user_text, ai_text,
+                tool_calls_json, status, failure_reasons_json, app_context_json,
+                user_note, resolved, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(log_id) DO UPDATE SET
+                session_id = excluded.session_id,
+                source = excluded.source,
+                user_text = CASE WHEN excluded.user_text != '' THEN excluded.user_text ELSE voice_interaction_logs.user_text END,
+                ai_text = CASE WHEN excluded.ai_text != '' THEN excluded.ai_text ELSE voice_interaction_logs.ai_text END,
+                tool_calls_json = excluded.tool_calls_json,
+                status = CASE WHEN voice_interaction_logs.status = 'user_flagged' AND excluded.status = 'ok' THEN 'user_flagged' ELSE excluded.status END,
+                failure_reasons_json = excluded.failure_reasons_json,
+                app_context_json = excluded.app_context_json,
+                user_note = CASE WHEN excluded.user_note != '' THEN excluded.user_note ELSE voice_interaction_logs.user_note END,
+                updated_at = excluded.updated_at
+            WHERE voice_interaction_logs.user_id = excluded.user_id
+            """,
+            (
+                log_id, uid, session_id, source, user_text, ai_text,
+                tc_json, status, fr_json, ctx_json,
+                user_note, resolved, created_at, ts,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        'success': True,
+        'logId': log_id,
+        'userId': uid,
+        'sessionId': session_id,
+        'source': source,
+        'userText': user_text,
+        'aiText': ai_text,
+        'toolCalls': tool_calls,
+        'status': status,
+        'failureReasons': failure_reasons,
+        'appContext': app_context,
+        'userNote': user_note,
+        'resolved': bool(resolved),
+        'createdAt': created_at,
+        'updatedAt': ts,
+    }
+
+
+def flag_voice_interaction_log(user_id: str, log_id: str, note: str = '', reason: str = 'user_flagged', fallback_payload: dict | None = None) -> dict:
+    uid = str(user_id or '').strip()
+    lid = str(log_id or '').strip()
+    if not uid or not lid:
+        return {'success': False, 'status': 400, 'error': 'Missing userId or logId'}
+    clean_note = str(note or '').strip()[:1000]
+    clean_reason = str(reason or 'user_flagged').strip()[:80]
+    ts = now_iso()
+
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT user_id, status, failure_reasons_json, user_note FROM voice_interaction_logs WHERE log_id = ?",
+            (lid,),
+        ).fetchone()
+        if not row:
+            conn.close()
+            conn = None
+            base = dict(fallback_payload or {})
+            base['logId'] = lid
+            base['status'] = 'user_flagged'
+            reasons = base.get('failureReasons') if isinstance(base.get('failureReasons'), list) else []
+            if clean_reason not in reasons:
+                reasons.append(clean_reason)
+            base['failureReasons'] = reasons
+            if clean_note:
+                base['userNote'] = clean_note
+            return save_voice_interaction_log(uid, base)
+
+        if str(row['user_id']) != uid:
+            return {'success': False, 'status': 403, 'error': '無權標記其他用戶的語音紀錄'}
+
+        reasons = _safe_json_loads(row['failure_reasons_json'], [])
+        if not isinstance(reasons, list):
+            reasons = []
+        if clean_reason not in reasons:
+            reasons.append(clean_reason)
+        merged_note = clean_note if clean_note else str(row['user_note'] or '')
+        conn.execute(
+            """
+            UPDATE voice_interaction_logs
+            SET status = 'user_flagged',
+                failure_reasons_json = ?,
+                user_note = ?,
+                resolved = 0,
+                updated_at = ?
+            WHERE log_id = ? AND user_id = ?
+            """,
+            (json.dumps(reasons, ensure_ascii=False), merged_note, ts, lid, uid),
+        )
+        conn.commit()
+        return {
+            'success': True,
+            'logId': lid,
+            'status': 'user_flagged',
+            'failureReasons': reasons,
+            'userNote': merged_note,
+            'resolved': False,
+            'updatedAt': ts,
+        }
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _row_to_voice_log(r) -> dict:
+    return {
+        'logId': r['log_id'],
+        'userId': r['user_id'],
+        'sessionId': r['session_id'] or '',
+        'source': r['source'] or 'gemini_live',
+        'userText': r['user_text'] or '',
+        'aiText': r['ai_text'] or '',
+        'toolCalls': _safe_json_loads(r['tool_calls_json'], []),
+        'status': r['status'] or 'ok',
+        'failureReasons': _safe_json_loads(r['failure_reasons_json'], []),
+        'appContext': _safe_json_loads(r['app_context_json'], {}),
+        'userNote': r['user_note'] or '',
+        'resolved': bool(r['resolved']),
+        'createdAt': r['created_at'],
+        'updatedAt': r['updated_at'],
+    }
+
+
+def list_voice_interaction_logs(user_id: str | None = None, only_failed: bool = False, unresolved_only: bool = False, limit: int = 100) -> dict:
+    safe_limit = max(1, min(500, int(limit or 100)))
+    where = []
+    params = []
+    if user_id:
+        where.append("user_id = ?")
+        params.append(str(user_id))
+    if only_failed:
+        where.append("status != 'ok'")
+    if unresolved_only:
+        where.append("resolved = 0")
+    where_sql = ("WHERE " + " AND ".join(where)) if where else ""
+
+    sum_where = "WHERE user_id = ?" if user_id else ""
+    sum_params = [str(user_id)] if user_id else []
+
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT log_id, user_id, session_id, source, user_text, ai_text,
+                   tool_calls_json, status, failure_reasons_json, app_context_json,
+                   user_note, resolved, created_at, updated_at
+            FROM voice_interaction_logs
+            {where_sql}
+            ORDER BY created_at DESC, id DESC
+            LIMIT ?
+            """,
+            (*params, safe_limit),
+        ).fetchall()
+        logs = [_row_to_voice_log(r) for r in rows]
+
+        all_rows = conn.execute(
+            f"SELECT status, resolved, tool_calls_json FROM voice_interaction_logs {sum_where}",
+            sum_params,
+        ).fetchall()
+    finally:
+        conn.close()
+
+    by_status = collections.Counter()
+    failing_tools = collections.Counter()
+    failed_count = 0
+    unresolved_count = 0
+    for ar in all_rows:
+        st = str(ar['status'] or 'ok')
+        by_status[st] += 1
+        if st != 'ok':
+            failed_count += 1
+            if not ar['resolved']:
+                unresolved_count += 1
+        tcs = _safe_json_loads(ar['tool_calls_json'], [])
+        if isinstance(tcs, list):
+            for tc in tcs:
+                if isinstance(tc, dict) and (tc.get('success') is False or tc.get('error')):
+                    failing_tools[str(tc.get('name') or 'unknown')] += 1
+
+    return {
+        'logs': logs,
+        'summary': {
+            'total': len(all_rows),
+            'failed': failed_count,
+            'unresolved': unresolved_count,
+            'byStatus': dict(by_status),
+            'topFailingTools': [
+                {'tool': k, 'count': v} for k, v in failing_tools.most_common(10)
+            ],
+        },
+    }
+
+
+def set_voice_log_resolved(log_id: str, resolved: bool = True) -> dict:
+    lid = str(log_id or '').strip()
+    if not lid:
+        return {'success': False, 'status': 400, 'error': 'Missing logId'}
+    ts = now_iso()
+    val = 1 if resolved else 0
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            "UPDATE voice_interaction_logs SET resolved = ?, updated_at = ? WHERE log_id = ?",
+            (val, ts, lid),
+        )
+        conn.commit()
+        if cur.rowcount == 0:
+            return {'success': False, 'status': 404, 'error': '找不到該筆語音紀錄'}
+    finally:
+        conn.close()
+    return {'success': True, 'logId': lid, 'resolved': bool(val), 'updatedAt': ts}
+
+
+def export_voice_logs_csv(logs: list) -> bytes:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        'log_id', 'created_at', 'user_id', 'session_id', 'source',
+        'status', 'resolved', 'failure_reasons', 'user_text', 'ai_text',
+        'tool_calls_json', 'app_context_json', 'user_note',
+    ])
+    for item in (logs or []):
+        writer.writerow([
+            item.get('logId', ''),
+            item.get('createdAt', ''),
+            item.get('userId', ''),
+            item.get('sessionId', ''),
+            item.get('source', ''),
+            item.get('status', ''),
+            1 if item.get('resolved') else 0,
+            '; '.join(item.get('failureReasons') or []),
+            item.get('userText', ''),
+            item.get('aiText', ''),
+            json.dumps(item.get('toolCalls') or [], ensure_ascii=False),
+            json.dumps(item.get('appContext') or {}, ensure_ascii=False),
+            item.get('userNote', ''),
+        ])
+    return ('\ufeff' + buf.getvalue()).encode('utf-8')
+
+
 def create_stt_stream_token(user_id: str = '') -> dict:
     """Provision a short-lived ephemeral token ONLY for transcription-only streaming STT (no bidirectional audio chat)."""
     api_key = get_gemini_api_key()
@@ -2419,9 +2821,16 @@ class CloudQuotaGuard:
     def __init__(self):
         self._lock = threading.Lock()
         self._rpm_windows = collections.defaultdict(collections.deque)
+        self._live_last_mint = {}
 
     def _caps_for(self, provider: str, kind: str) -> tuple:
         if provider == 'gemini':
+            if kind == 'live_session':
+                return (
+                    0,
+                    _env_int('GEMINI_LIVE_SESSIONS_RPD_CAP', 60),
+                    float(_env_int('GEMINI_LIVE_MINUTES_RPD_CAP', 180)),
+                )
             if kind == 'chat':
                 return (
                     _env_int('GEMINI_CHAT_RPM_CAP', 30),
@@ -2457,6 +2866,11 @@ class CloudQuotaGuard:
         req_min = max(0.0, float(minutes or 0.0))
 
         with self._lock:
+            if kind == 'live_session' and user_id:
+                min_interval = max(0, _env_int('GEMINI_LIVE_MIN_INTERVAL_SEC', 3))
+                last_mint = self._live_last_mint.get(user_id, 0.0)
+                if min_interval > 0 and last_mint > 0 and (now - last_mint) < min_interval:
+                    return False, 'Live 連線過於頻繁，請稍候再試'
             dq = self._rpm_windows[(provider, kind)]
             cutoff = now - 60.0
             while dq and dq[0] < cutoff:
@@ -2488,6 +2902,8 @@ class CloudQuotaGuard:
                 conn.close()
 
             dq.append(now)
+            if kind == 'live_session' and user_id:
+                self._live_last_mint[user_id] = now
             return True, ''
 
     def release_on_failure(self, provider: str, kind: str, minutes: float = 0.0):
@@ -2509,6 +2925,28 @@ class CloudQuotaGuard:
                     WHERE usage_date = ? AND provider = ? AND kind = ?
                     """,
                     (req_min, ts, usage_date, provider, kind),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def reconcile_live_minutes(self, reserved_minutes: float = 12.0, actual_minutes: float = 0.0):
+        refund = max(0.0, min(float(reserved_minutes), float(reserved_minutes) - max(0.0, float(actual_minutes))))
+        if refund <= 0.0:
+            return
+        usage_date = today_iso()
+        ts = now_iso()
+        with self._lock:
+            conn = get_db()
+            try:
+                conn.execute(
+                    """
+                    UPDATE cloud_quota_daily
+                    SET minutes_used = MAX(0.0, minutes_used - ?),
+                        updated_at = ?
+                    WHERE usage_date = ? AND provider = 'gemini' AND kind = 'live_session'
+                    """,
+                    (round(refund, 3), ts, usage_date),
                 )
                 conn.commit()
             finally:
@@ -2542,6 +2980,9 @@ class CloudQuotaGuard:
             _, vis_rpd_cap, _ = self._caps_for('gemini', 'vision')
             vis_rpd, _ = db_map.get(('gemini', 'vision'), (0, 0.0))
 
+            _, live_rpd_cap, live_min_cap = self._caps_for('gemini', 'live_session')
+            live_rpd, live_min = db_map.get(('gemini', 'live_session'), (0, 0.0))
+
             def _pct(used, cap):
                 if cap <= 0:
                     return 100.0
@@ -2553,6 +2994,14 @@ class CloudQuotaGuard:
                 'monthlySoftCap': get_user_monthly_token_soft_cap(),
                 'providers': {
                     'gemini': {
+                        'live': {
+                            'sessionsUsed': live_rpd,
+                            'sessionsCap': live_rpd_cap,
+                            'minutesUsed': round(live_min, 2),
+                            'minutesCap': live_min_cap,
+                            'minIntervalSec': _env_int('GEMINI_LIVE_MIN_INTERVAL_SEC', 3),
+                            'remainingPct': _pct(live_min, live_min_cap),
+                        },
                         'chat': {
                             'rpmUsed': chat_rpm,
                             'rpmCap': chat_rpm_cap,
@@ -6429,6 +6878,66 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
             )
             self.send_json(200, {'success': True, 'workout': saved})
 
+        elif self.path.startswith('/api/live/token'):
+            sess_uid = self.headers.get('X-User-Id') or data.get('sessionUserId') or ''
+            target_uid, status, err = enforce_user_isolation(sess_uid, data.get('userId'), self.headers)
+            if err:
+                self.send_json(status, {'success': False, 'fallbackToLocalVoice': True, 'error': err})
+                return
+            req_model = str(data.get('model') or os.environ.get('GEMINI_LIVE_MODEL') or 'gemini-4-live').strip()
+            tok_res = create_gemini_live_ephemeral_token(model=req_model, user_id=target_uid)
+            http_status = 200 if tok_res.get('success') else int(tok_res.pop('status', 503))
+            tok_res.pop('status', None)
+            self.send_json(http_status, tok_res)
+
+        elif self.path.startswith('/api/live/session-end'):
+            sess_uid = self.headers.get('X-User-Id') or data.get('sessionUserId') or ''
+            target_uid, status, err = enforce_user_isolation(sess_uid, data.get('userId'), self.headers)
+            if err:
+                self.send_json(status, {'success': False, 'error': err})
+                return
+            try:
+                dur_sec = max(0.0, float(data.get('durationSec') or 0.0))
+            except Exception:
+                dur_sec = 0.0
+            CLOUD_QUOTA_GUARD.reconcile_live_minutes(reserved_minutes=12.0, actual_minutes=dur_sec / 60.0)
+            log_api_usage(target_uid, 'live_session_end', os.environ.get('GEMINI_LIVE_MODEL', 'gemini-4-live'), 0, 0, dur_sec * 1000.0)
+            self.send_json(200, {'success': True, 'durationSec': dur_sec, 'quotaGuard': CLOUD_QUOTA_GUARD.get_snapshot()})
+
+        elif self.path.startswith('/api/voice-logs/flag'):
+            sess_uid = self.headers.get('X-User-Id') or data.get('sessionUserId') or ''
+            target_uid, status, err = enforce_user_isolation(sess_uid, data.get('userId'), self.headers)
+            if err:
+                self.send_json(status, {'success': False, 'error': err})
+                return
+            log_id = str(data.get('logId') or data.get('log_id') or '').strip()
+            note = str(data.get('note') or data.get('userNote') or '').strip()
+            reason = str(data.get('reason') or 'user_flagged').strip()
+            fallback_payload = data.get('record') if isinstance(data.get('record'), dict) else None
+            out = flag_voice_interaction_log(target_uid, log_id, note=note, reason=reason, fallback_payload=fallback_payload)
+            st = 200 if out.get('success') else int(out.pop('status', 400))
+            out.pop('status', None) if not out.get('success') else None
+            self.send_json(st, out)
+
+        elif self.path.startswith('/api/voice-logs'):
+            sess_uid = self.headers.get('X-User-Id') or data.get('sessionUserId') or ''
+            target_uid, status, err = enforce_user_isolation(sess_uid, data.get('userId'), self.headers)
+            if err:
+                self.send_json(status, {'success': False, 'error': err})
+                return
+            saved = save_voice_interaction_log(target_uid, data)
+            self.send_json(200 if saved.get('success') else 400, saved)
+
+        elif self.path.startswith('/api/admin/voice-logs/resolve'):
+            if not verify_admin_token(self.headers):
+                self.send_json(403, {'success': False, 'error': '權限不足：需要管理者驗證身分'})
+                return
+            log_id = str(data.get('logId') or data.get('log_id') or '').strip()
+            resolved = bool(data.get('resolved', True))
+            out = set_voice_log_resolved(log_id, resolved=resolved)
+            st = 200 if out.get('success') else int(out.pop('status', 400))
+            self.send_json(st, out)
+
         elif self.path.startswith('/api/stt/stream-token'):
             sess_uid = self.headers.get('X-User-Id') or data.get('sessionUserId') or ''
             target_uid, status, err = enforce_user_isolation(sess_uid, data.get('userId'), self.headers)
@@ -6742,10 +7251,13 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
             self.send_json(200, {
                 'ok': True,
                 'status': 'healthy',
-                'architecture': '4-layer-streaming-dual-track',
+                'architecture': 'gemini-live-primary-with-audit-logs',
                 'cloudProvidersConfigured': cloud_provs,
+                'geminiLiveReady': gem_ready,
+                'liveModel': os.environ.get('GEMINI_LIVE_MODEL', 'gemini-4-live'),
                 'sttStreamReady': gem_ready,
                 'decisionRouterReady': gem_ready,
+                'voiceAuditLogsReady': True,
                 'monthlySoftCapEnabled': get_user_monthly_token_soft_cap() > 0,
                 'cloudCooldowns': get_cloud_cooldown_snapshot(),
                 'quotaGuard': quota_snap,
@@ -6754,6 +7266,88 @@ class HoldOnHTTPHandler(SimpleHTTPRequestHandler):
                 'mcpProtocolVersion': mcp_protocol.MCP_PROTOCOL_VERSION,
                 'mcpCapabilities': ['tools', 'resources'],
             })
+
+        elif parsed.path == '/api/voice-logs':
+            sess_uid = self.headers.get('X-User-Id') or params.get('sessionUserId', [''])[0]
+            req_uid = params.get('userId', [''])[0]
+            target_uid, status, err = enforce_user_isolation(sess_uid, req_uid, self.headers)
+            if err:
+                self.send_json(status, {'success': False, 'error': err})
+                return
+            only_failed = params.get('onlyFailed', ['0'])[0] in ('1', 'true', 'yes')
+            unresolved_only = params.get('unresolvedOnly', ['0'])[0] in ('1', 'true', 'yes')
+            limit = int(params.get('limit', ['100'])[0] or 100)
+            res_data = list_voice_interaction_logs(user_id=target_uid, only_failed=only_failed, unresolved_only=unresolved_only, limit=limit)
+            self.send_json(200, {'success': True, 'userId': target_uid, **res_data})
+
+        elif parsed.path == '/api/voice-logs/export':
+            sess_uid = self.headers.get('X-User-Id') or params.get('sessionUserId', [''])[0]
+            req_uid = params.get('userId', [''])[0]
+            target_uid, status, err = enforce_user_isolation(sess_uid, req_uid, self.headers)
+            if err:
+                self.send_json(status, {'success': False, 'error': err})
+                return
+            only_failed = params.get('onlyFailed', ['0'])[0] in ('1', 'true', 'yes')
+            fmt = (params.get('format', ['json'])[0] or 'json').strip().lower()
+            res_data = list_voice_interaction_logs(user_id=target_uid, only_failed=only_failed, limit=500)
+            stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+            if fmt == 'csv':
+                csv_bytes = export_voice_logs_csv(res_data['logs'])
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/csv; charset=utf-8')
+                self.send_header('Content-Disposition', f'attachment; filename="holdon_voice_logs_{stamp}.csv"')
+                self.send_header('Content-Length', str(len(csv_bytes)))
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(csv_bytes)
+            else:
+                body = json.dumps({'userId': target_uid, **res_data}, ensure_ascii=False, indent=2).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.send_header('Content-Disposition', f'attachment; filename="holdon_voice_logs_{stamp}.json"')
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(body)
+
+        elif parsed.path == '/api/admin/voice-logs':
+            if not verify_admin_token(self.headers):
+                self.send_json(403, {'success': False, 'error': '權限不足：需要管理者驗證身分'})
+                return
+            uid_filter = params.get('userId', [''])[0].strip() or None
+            only_failed = params.get('onlyFailed', ['0'])[0] in ('1', 'true', 'yes')
+            unresolved_only = params.get('unresolvedOnly', ['0'])[0] in ('1', 'true', 'yes')
+            limit = int(params.get('limit', ['200'])[0] or 200)
+            res_data = list_voice_interaction_logs(user_id=uid_filter, only_failed=only_failed, unresolved_only=unresolved_only, limit=limit)
+            self.send_json(200, {'success': True, 'filterUserId': uid_filter or '', **res_data})
+
+        elif parsed.path == '/api/admin/voice-logs/export':
+            if not verify_admin_token(self.headers):
+                self.send_json(403, {'success': False, 'error': '權限不足：需要管理者驗證身分'})
+                return
+            uid_filter = params.get('userId', [''])[0].strip() or None
+            only_failed = params.get('onlyFailed', ['0'])[0] in ('1', 'true', 'yes')
+            fmt = (params.get('format', ['json'])[0] or 'json').strip().lower()
+            res_data = list_voice_interaction_logs(user_id=uid_filter, only_failed=only_failed, limit=500)
+            stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+            if fmt == 'csv':
+                csv_bytes = export_voice_logs_csv(res_data['logs'])
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/csv; charset=utf-8')
+                self.send_header('Content-Disposition', f'attachment; filename="holdon_admin_voice_logs_{stamp}.csv"')
+                self.send_header('Content-Length', str(len(csv_bytes)))
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(csv_bytes)
+            else:
+                body = json.dumps({'filterUserId': uid_filter or '', **res_data}, ensure_ascii=False, indent=2).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.send_header('Content-Disposition', f'attachment; filename="holdon_admin_voice_logs_{stamp}.json"')
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(body)
 
         elif parsed.path == '/api/vision/health':
             self.send_json(200, {

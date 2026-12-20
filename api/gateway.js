@@ -4,6 +4,7 @@ import {
   callCloudLlmWithFallback,
   callGeminiGenerate,
   classifyWithGeminiDecisions,
+  createGeminiLiveEphemeralToken,
   createSttStreamToken,
   discoverFlashModels,
   extractJsonObject,
@@ -13,6 +14,7 @@ import {
   getCloudflareConfig,
   getGeminiDecisionModel,
   getGeminiKey,
+  getGeminiLiveModel,
   getGeminiModel,
   getGeminiSttModel,
   getQuotaGuardSnapshot,
@@ -22,6 +24,7 @@ import {
   normalizeLang,
   readJsonBody,
   readRawBody,
+  reconcileLiveMinutes,
   resolvePersona,
   sanitizeCoachReply,
   setCors,
@@ -40,7 +43,9 @@ import {
   evaluateServerCoachOrchestration,
   executeFastTrackTool,
   executeUndoAction,
+  exportVoiceLogsCsv,
   extractAuthenticatedUser,
+  flagVoiceInteractionLog,
   getAllAdminUsers,
   getOrInitUser,
   getStatelessRecentTurns,
@@ -48,10 +53,13 @@ import {
   getUserUsageSummary,
   handleMcpJsonRpc,
   hashPassword,
+  listVoiceInteractionLogs,
   logApiUsage,
   lookupUserUtteranceCache,
   parseFastTrackCommand,
   registerUndoAction,
+  saveVoiceInteractionLog,
+  setVoiceLogResolved,
   upsertUserUtteranceCache,
   issueAdminToken,
   issueAuthJwt,
@@ -539,6 +547,37 @@ async function handleAdminRoutes(pathname, req, res) {
       accuracy: { intentRoutingAccuracyPct: 100, intentRoutingDenominator: logs.length, system2InterventionsCount: logs.filter((l) => l.system2_intervened).length, mcpWriteSuccessRatePct: 100, mcpWriteSuccessCount: logs.length, mcpWriteAttemptsCount: logs.length, bilingualPassRatePct: 100, bilingualDenominator: logs.length },
       latencies: { intent_understanding: { p50: 45, avg: 52, p95: 110, count: logs.length }, understand_and_execute: { p50: 68, avg: 75, p95: 140, count: logs.length }, first_response: { p50: 320, avg: 380, p95: 720, count: logs.length }, e2e_total: { p50: 540, avg: 610, p95: 980, count: logs.length } },
     });
+  }
+
+  if (pathname === '/api/admin/voice-logs' && req.method === 'GET') {
+    const uidFilter = String(query.get('userId') || '').trim();
+    const onlyFailed = ['1', 'true', 'yes'].includes(String(query.get('onlyFailed') || '0').toLowerCase());
+    const unresolvedOnly = ['1', 'true', 'yes'].includes(String(query.get('unresolvedOnly') || '0').toLowerCase());
+    const limit = Number(query.get('limit') || 200);
+    const out = listVoiceInteractionLogs({ userId: uidFilter, onlyFailed, unresolvedOnly, limit });
+    return res.status(200).json({ success: true, filterUserId: uidFilter, ...out });
+  }
+
+  if (pathname === '/api/admin/voice-logs/resolve' && req.method === 'POST') {
+    const data = await readJsonBody(req);
+    const out = setVoiceLogResolved(data.logId || data.log_id || '', data.resolved !== false);
+    return res.status(out.success ? 200 : (out.status || 400)).json(out);
+  }
+
+  if (pathname === '/api/admin/voice-logs/export' && req.method === 'GET') {
+    const uidFilter = String(query.get('userId') || '').trim();
+    const onlyFailed = ['1', 'true', 'yes'].includes(String(query.get('onlyFailed') || '0').toLowerCase());
+    const fmt = String(query.get('format') || 'json').toLowerCase();
+    const out = listVoiceInteractionLogs({ userId: uidFilter, onlyFailed, limit: 500 });
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (fmt === 'csv') {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="holdon_admin_voice_logs_${stamp}.csv"`);
+      return res.status(200).send(exportVoiceLogsCsv(out.logs));
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="holdon_admin_voice_logs_${stamp}.json"`);
+    return res.status(200).send(JSON.stringify({ filterUserId: uidFilter, ...out }, null, 2));
   }
 
   return res.status(200).json({ success: true });
@@ -1193,12 +1232,15 @@ export default async function handler(req, res) {
     const cloudHealth = getCloudProviderHealth();
     const payload = {
       ok: true,
-      architecture: '4-layer-streaming-dual-track',
+      architecture: 'gemini-live-primary-with-audit-logs',
       voiceReady: true,
       tts: 'edge-tts',
       geminiConfigured: Boolean(apiKey),
+      geminiLiveReady: Boolean(apiKey),
+      liveModel: getGeminiLiveModel(),
       sttStreamReady: Boolean(apiKey),
       decisionRouterReady: Boolean(apiKey),
+      voiceAuditLogsReady: true,
       monthlySoftCapEnabled: getUserMonthlyTokenSoftCap() > 0,
       sttModel: getGeminiSttModel(),
       decisionModel: getGeminiDecisionModel(),
@@ -1214,6 +1256,80 @@ export default async function handler(req, res) {
       payload.discoveredModels = await discoverFlashModels(apiKey);
     }
     return res.status(200).json(payload);
+  }
+
+  if (pathname === '/api/live/token' && req.method === 'POST') {
+    const auth = extractAuthenticatedUser(req);
+    if (!auth || !auth.userId) {
+      return res.status(401).json({ success: false, fallbackToLocalVoice: true, error: 'Authentication required' });
+    }
+    const body = await readJsonBody(req);
+    const t0 = Date.now();
+    const out = await createGeminiLiveEphemeralToken(body?.model || getGeminiLiveModel(), auth.userId);
+    if (out.success) {
+      logApiUsage(auth.userId, 'live_session_start', out.model || getGeminiLiveModel(), 0, 0, Date.now() - t0);
+    }
+    return res.status(out.success ? 200 : (out.status || 503)).json(out);
+  }
+
+  if (pathname === '/api/live/session-end' && req.method === 'POST') {
+    const auth = extractAuthenticatedUser(req);
+    const body = await readJsonBody(req);
+    const durSec = Math.max(0, Number(body?.durationSec || 0));
+    reconcileLiveMinutes(12.0, durSec / 60);
+    if (auth?.userId) {
+      logApiUsage(auth.userId, 'live_session_end', getGeminiLiveModel(), 0, 0, durSec * 1000);
+    }
+    return res.status(200).json({ success: true, durationSec: durSec, quotaGuard: getQuotaGuardSnapshot() });
+  }
+
+  if (pathname === '/api/voice-logs/flag' && req.method === 'POST') {
+    const data = await readJsonBody(req);
+    const iso = enforceUserIsolation(req, data.userId || '');
+    if (iso.error) return res.status(iso.status).json({ success: false, error: iso.error });
+    const out = flagVoiceInteractionLog(
+      iso.userId,
+      data.logId || data.log_id || '',
+      data.note || data.userNote || '',
+      data.reason || 'user_flagged',
+      data.record || null
+    );
+    return res.status(out.success ? 200 : (out.status || 400)).json(out);
+  }
+
+  if (pathname === '/api/voice-logs' && req.method === 'POST') {
+    const data = await readJsonBody(req);
+    const iso = enforceUserIsolation(req, data.userId || '');
+    if (iso.error) return res.status(iso.status).json({ success: false, error: iso.error });
+    const out = saveVoiceInteractionLog(iso.userId, data);
+    return res.status(out.success ? 200 : (out.status || 400)).json(out);
+  }
+
+  if (pathname === '/api/voice-logs' && req.method === 'GET') {
+    const iso = enforceUserIsolation(req, query.get('userId') || '');
+    if (iso.error) return res.status(iso.status).json({ success: false, error: iso.error });
+    const onlyFailed = ['1', 'true', 'yes'].includes(String(query.get('onlyFailed') || '0').toLowerCase());
+    const unresolvedOnly = ['1', 'true', 'yes'].includes(String(query.get('unresolvedOnly') || '0').toLowerCase());
+    const limit = Number(query.get('limit') || 100);
+    const out = listVoiceInteractionLogs({ userId: iso.userId, onlyFailed, unresolvedOnly, limit });
+    return res.status(200).json({ success: true, userId: iso.userId, ...out });
+  }
+
+  if (pathname === '/api/voice-logs/export' && req.method === 'GET') {
+    const iso = enforceUserIsolation(req, query.get('userId') || '');
+    if (iso.error) return res.status(iso.status).json({ success: false, error: iso.error });
+    const onlyFailed = ['1', 'true', 'yes'].includes(String(query.get('onlyFailed') || '0').toLowerCase());
+    const fmt = String(query.get('format') || 'json').toLowerCase();
+    const out = listVoiceInteractionLogs({ userId: iso.userId, onlyFailed, limit: 500 });
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (fmt === 'csv') {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="holdon_voice_logs_${stamp}.csv"`);
+      return res.status(200).send(exportVoiceLogsCsv(out.logs));
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="holdon_voice_logs_${stamp}.json"`);
+    return res.status(200).send(JSON.stringify({ userId: iso.userId, ...out }, null, 2));
   }
 
   if (pathname === '/api/stt/stream-token' && req.method === 'POST') {

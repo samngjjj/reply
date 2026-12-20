@@ -31,6 +31,7 @@ const GLOBAL_STORE = globalThis.__REPLY_ISOLATION_STORE__ || (globalThis.__REPLY
   apiUsageLogs: new Map(),
   utteranceCache: new Map(),
   undoRegistry: new Map(),
+  voiceInteractionLogs: new Map(),
 });
 
 export const BIOMECHANICS_GLOBAL = {
@@ -1035,6 +1036,151 @@ export function executeFastTrackTool(userId, toolName, payload) {
     };
   }
   return null;
+}
+
+export function saveVoiceInteractionLog(userId, payload = {}) {
+  const uid = String(userId || '').trim();
+  if (!uid) return { success: false, error: 'Missing userId' };
+  const p = payload && typeof payload === 'object' ? payload : {};
+  if (!GLOBAL_STORE.voiceInteractionLogs) GLOBAL_STORE.voiceInteractionLogs = new Map();
+  const logId = String(p.logId || p.log_id || `vlog_${crypto.randomBytes(7).toString('hex')}`).trim();
+  const ts = nowIso();
+  const existing = GLOBAL_STORE.voiceInteractionLogs.get(logId);
+  if (existing && existing.userId !== uid) {
+    return { success: false, status: 403, error: '無權修改其他用戶的語音紀錄' };
+  }
+  const incomingStatus = String(p.status || 'ok').slice(0, 40);
+  const rec = {
+    logId,
+    userId: uid,
+    sessionId: String(p.sessionId || p.session_id || existing?.sessionId || '').slice(0, 80),
+    source: String(p.source || existing?.source || 'gemini_live').slice(0, 40),
+    userText: String(p.userText ?? p.user_text ?? existing?.userText ?? '').slice(0, 4000),
+    aiText: String(p.aiText ?? p.ai_text ?? existing?.aiText ?? '').slice(0, 4000),
+    toolCalls: Array.isArray(p.toolCalls) ? p.toolCalls : (existing?.toolCalls || []),
+    status: existing?.status === 'user_flagged' && incomingStatus === 'ok' ? 'user_flagged' : incomingStatus,
+    failureReasons: Array.isArray(p.failureReasons) ? p.failureReasons : (existing?.failureReasons || []),
+    appContext: p.appContext && typeof p.appContext === 'object' ? p.appContext : (existing?.appContext || {}),
+    userNote: String(p.userNote ?? p.user_note ?? existing?.userNote ?? '').slice(0, 1000),
+    resolved: p.resolved !== undefined ? Boolean(p.resolved) : Boolean(existing?.resolved),
+    createdAt: String(p.createdAt || p.created_at || existing?.createdAt || ts).slice(0, 40),
+    updatedAt: ts,
+  };
+  GLOBAL_STORE.voiceInteractionLogs.set(logId, rec);
+  return { success: true, ...rec };
+}
+
+export function flagVoiceInteractionLog(userId, logId, note = '', reason = 'user_flagged', fallbackPayload = null) {
+  const uid = String(userId || '').trim();
+  const lid = String(logId || '').trim();
+  if (!uid || !lid) return { success: false, status: 400, error: 'Missing userId or logId' };
+  if (!GLOBAL_STORE.voiceInteractionLogs) GLOBAL_STORE.voiceInteractionLogs = new Map();
+  const existing = GLOBAL_STORE.voiceInteractionLogs.get(lid);
+  if (existing && existing.userId !== uid) {
+    return { success: false, status: 403, error: '無權標記其他用戶的語音紀錄' };
+  }
+  const base = existing || (fallbackPayload && typeof fallbackPayload === 'object' ? { ...fallbackPayload } : {});
+  const reasons = Array.isArray(base.failureReasons) ? [...base.failureReasons] : [];
+  const cleanReason = String(reason || 'user_flagged').slice(0, 80);
+  if (!reasons.includes(cleanReason)) reasons.push(cleanReason);
+  const saved = saveVoiceInteractionLog(uid, {
+    ...base,
+    logId: lid,
+    status: 'user_flagged',
+    failureReasons: reasons,
+    userNote: String(note || base.userNote || '').trim(),
+    resolved: false,
+  });
+  return saved;
+}
+
+export function listVoiceInteractionLogs({ userId = '', onlyFailed = false, unresolvedOnly = false, limit = 100 } = {}) {
+  if (!GLOBAL_STORE.voiceInteractionLogs) GLOBAL_STORE.voiceInteractionLogs = new Map();
+  const safeLimit = Math.max(1, Math.min(500, Number(limit) || 100));
+  const uid = String(userId || '').trim();
+  let all = Array.from(GLOBAL_STORE.voiceInteractionLogs.values());
+  if (uid) all = all.filter((x) => x.userId === uid);
+  all.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
+  const byStatus = {};
+  const failingTools = {};
+  let failed = 0;
+  let unresolved = 0;
+  for (const item of all) {
+    const st = String(item.status || 'ok');
+    byStatus[st] = (byStatus[st] || 0) + 1;
+    if (st !== 'ok') {
+      failed += 1;
+      if (!item.resolved) unresolved += 1;
+    }
+    if (Array.isArray(item.toolCalls)) {
+      for (const tc of item.toolCalls) {
+        if (tc && (tc.success === false || tc.error)) {
+          const nm = String(tc.name || 'unknown');
+          failingTools[nm] = (failingTools[nm] || 0) + 1;
+        }
+      }
+    }
+  }
+
+  let filtered = all;
+  if (onlyFailed) filtered = filtered.filter((x) => x.status && x.status !== 'ok');
+  if (unresolvedOnly) filtered = filtered.filter((x) => !x.resolved && x.status !== 'ok');
+
+  return {
+    logs: filtered.slice(0, safeLimit),
+    summary: {
+      total: all.length,
+      failed,
+      unresolved,
+      byStatus,
+      topFailingTools: Object.entries(failingTools)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([tool, count]) => ({ tool, count })),
+    },
+  };
+}
+
+export function setVoiceLogResolved(logId, resolved = true) {
+  const lid = String(logId || '').trim();
+  if (!lid) return { success: false, status: 400, error: 'Missing logId' };
+  if (!GLOBAL_STORE.voiceInteractionLogs) GLOBAL_STORE.voiceInteractionLogs = new Map();
+  const existing = GLOBAL_STORE.voiceInteractionLogs.get(lid);
+  if (!existing) return { success: false, status: 404, error: '找不到該筆語音紀錄' };
+  existing.resolved = Boolean(resolved);
+  existing.updatedAt = nowIso();
+  GLOBAL_STORE.voiceInteractionLogs.set(lid, existing);
+  return { success: true, logId: lid, resolved: existing.resolved, updatedAt: existing.updatedAt };
+}
+
+export function exportVoiceLogsCsv(logs = []) {
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [
+    ['log_id', 'created_at', 'user_id', 'session_id', 'source', 'status', 'resolved', 'failure_reasons', 'user_text', 'ai_text', 'tool_calls_json', 'app_context_json', 'user_note'].join(','),
+  ];
+  for (const item of logs || []) {
+    rows.push(
+      [
+        item.logId || '',
+        item.createdAt || '',
+        item.userId || '',
+        item.sessionId || '',
+        item.source || '',
+        item.status || '',
+        item.resolved ? 1 : 0,
+        Array.isArray(item.failureReasons) ? item.failureReasons.join('; ') : '',
+        item.userText || '',
+        item.aiText || '',
+        JSON.stringify(item.toolCalls || []),
+        JSON.stringify(item.appContext || {}),
+        item.userNote || '',
+      ]
+        .map(esc)
+        .join(',')
+    );
+  }
+  return `\ufeff${rows.join('\n')}`;
 }
 
 export { GLOBAL_STORE };
