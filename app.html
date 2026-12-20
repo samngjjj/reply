@@ -23014,11 +23014,23 @@ const HoldOnMcpTools = {
     }
     let targetRoutine = null;
     if (routineName && String(routineName).trim()) {
-      targetRoutine = userRoutines.find(r => r && r.name && r.name.toLowerCase().includes(String(routineName).toLowerCase()));
+      const q = String(routineName).trim().toLowerCase();
+      targetRoutine = userRoutines.find(r => r && r.name && r.name.toLowerCase().includes(q));
+      if (!targetRoutine) {
+        return { success: false, error: `在個人課表庫找不到【${String(routineName).trim()}】` };
+      }
+    } else {
+      targetRoutine = userRoutines[0];
     }
-    if (!targetRoutine) targetRoutine = userRoutines[0];
     if (!targetRoutine || !Array.isArray(targetRoutine.exercises)) {
       return { success: false, error: '找不到可編輯的課表動作' };
+    }
+
+    const wNum = this._toFiniteNum(weight);
+    const rNum = this._toFiniteNum(reps);
+    const rtNum = this._toFiniteNum(restTime);
+    if (wNum === null && rNum === null && rtNum === null) {
+      return { success: false, error: '未指定要修改的重量、次數或休息時間；若要新增課表請使用新增課表功能' };
     }
 
     let exUpdated = null;
@@ -23039,9 +23051,6 @@ const HoldOnMcpTools = {
       exUpdated = targetRoutine.exercises[0];
     }
 
-    const wNum = this._toFiniteNum(weight);
-    const rNum = this._toFiniteNum(reps);
-    const rtNum = this._toFiniteNum(restTime);
     const rScope = String(setScope || '').toLowerCase().trim();
 
     if (exUpdated && Array.isArray(exUpdated.defaultSets)) {
@@ -23081,22 +23090,310 @@ const HoldOnMcpTools = {
     };
   },
 
+  detectSplitType(text = '') {
+    const t = String(text || '').trim();
+    if (!t) return '';
+    if (/(?:五分化|5分化|5\s*天|五天|五日|ppl\s*\+\s*ul|5[\s\-]?day)/i.test(t)) return 'ppl_ul_5day';
+    if (/(?:推拉腿|三分化|3分化|\bppl\b|push[\s\-/]*pull[\s\-/]*leg)/i.test(t)) return 'ppl';
+    if (/(?:上下肢|二分化|4\s*天|四天|四日|upper[\s\-/]*lower|\bul\b)/i.test(t)) return 'upper_lower';
+    if (/(?:全身|full[\s\-]?body)/i.test(t)) return 'full_body';
+    return '';
+  },
+
+  _getBannedExerciseIds() {
+    const uid = (typeof getCurrentUserId === 'function') ? getCurrentUserId() : 'u1';
+    const prof = (typeof HoldOnCoachStore !== 'undefined' && typeof HoldOnCoachStore.getProfile === 'function')
+      ? HoldOnCoachStore.getProfile(uid)
+      : null;
+    return new Set(
+      ((prof && Array.isArray(prof.episodicExceptions)) ? prof.episodicExceptions : [])
+        .filter(e => e && e.rule === 'ban' && e.exerciseId)
+        .map(e => e.exerciseId)
+    );
+  },
+
+  _sanitizeHypertrophyExercises(exList = [], bannedIds = new Set()) {
+    return (Array.isArray(exList) ? exList : []).map(ex => {
+      let id = ex.id;
+      if (bannedIds && bannedIds.has(id)) {
+        id = (id === 'bp' || id === 'db_press') ? 'chest_machine' : (id === 'sq' ? 'leg_press' : id);
+      }
+      const meta = (typeof findExerciseById === 'function') ? findExerciseById(id) : null;
+      const srcSets = Array.isArray(ex.defaultSets) && ex.defaultSets.length > 0
+        ? ex.defaultSets
+        : [{ weight: 40, reps: 10 }, { weight: 40, reps: 10 }, { weight: 40, reps: 10 }];
+      const safeSets = srcSets.map(s => ({
+        ...(s.tag ? { tag: s.tag } : {}),
+        weight: Math.max(0, Number(s.weight || 0)),
+        reps: Math.max(8, Number(s.reps || 10))
+      }));
+      return {
+        id,
+        ...(meta && meta.name ? { name: meta.name } : (ex.name ? { name: ex.name } : {})),
+        defaultSets: safeSets
+      };
+    });
+  },
+
+  create_split_program(args = {}) {
+    const { splitType, routineName, restTime, userUtterance } = args;
+    const rawKey = String(splitType || '').trim().toLowerCase();
+    const detected = ['ppl', 'upper_lower', 'full_body', 'ppl_ul_5day'].includes(rawKey)
+      ? rawKey
+      : (this.detectSplitType(`${routineName || ''} ${userUtterance || ''}`) || 'ppl');
+
+    const rtNum = this._toFiniteNum(restTime);
+    const rRest = (rtNum !== null && rtNum >= 30) ? Math.min(300, Math.round(rtNum)) : 120;
+    const bannedIds = this._getBannedExerciseIds();
+    const u = (typeof currentActiveUser !== 'undefined' && currentActiveUser) ? currentActiveUser : {};
+    const isFemale = u.gender === 'female';
+    const scale = isFemale ? 0.65 : 1.0;
+    const rw = (w) => Math.max(0, Math.round((w * scale) / 2.5) * 2.5);
+
+    const makeSets = (w, reps = 10, count = 3) => Array.from({ length: count }, () => ({ weight: w === 0 ? 0 : rw(w), reps: Math.max(8, reps) }));
+
+    const builtinTemplates = {
+      ppl: {
+        label: '推拉腿 3 日計畫',
+        days: [
+          {
+            name: 'Day 1：推日（胸肩三頭）',
+            exercises: [
+              { id: 'bp', defaultSets: makeSets(55, 8, 3) },
+              { id: 'inc_db', defaultSets: makeSets(18, 10, 3) },
+              { id: 'ohp', defaultSets: makeSets(30, 10, 3) },
+              { id: 'lat_raise', defaultSets: makeSets(8, 12, 3) },
+              { id: 'tricep_push', defaultSets: makeSets(22, 12, 3) }
+            ]
+          },
+          {
+            name: 'Day 2：拉日（背部二頭）',
+            exercises: [
+              { id: 'lat_pulldown', defaultSets: makeSets(45, 10, 3) },
+              { id: 'barbell_row', defaultSets: makeSets(45, 10, 3) },
+              { id: 'seated_cable_row', defaultSets: makeSets(40, 10, 3) },
+              { id: 'face_pull', defaultSets: makeSets(18, 15, 3) },
+              { id: 'barbell_curl', defaultSets: makeSets(20, 10, 3) }
+            ]
+          },
+          {
+            name: 'Day 3：腿日（下肢核心）',
+            exercises: [
+              { id: 'sq', defaultSets: makeSets(65, 8, 3) },
+              { id: 'rdl', defaultSets: makeSets(60, 10, 3) },
+              { id: 'leg_press', defaultSets: makeSets(100, 12, 3) },
+              { id: 'lying_leg_curl', defaultSets: makeSets(25, 12, 3) },
+              { id: 'hanging_leg_raise', defaultSets: makeSets(0, 12, 3) }
+            ]
+          }
+        ]
+      },
+      upper_lower: {
+        label: '上下肢 4 日計畫',
+        days: [
+          {
+            name: 'Day 1：上肢 A（胸背肌肥大）',
+            exercises: [
+              { id: 'bp', defaultSets: makeSets(60, 8, 3) },
+              { id: 'barbell_row', defaultSets: makeSets(50, 10, 3) },
+              { id: 'ohp', defaultSets: makeSets(32.5, 10, 3) },
+              { id: 'lat_pulldown', defaultSets: makeSets(47.5, 10, 3) },
+              { id: 'tricep_push', defaultSets: makeSets(22.5, 12, 3) }
+            ]
+          },
+          {
+            name: 'Day 2：下肢 A（深蹲主導）',
+            exercises: [
+              { id: 'sq', defaultSets: makeSets(70, 8, 3) },
+              { id: 'rdl', defaultSets: makeSets(60, 10, 3) },
+              { id: 'leg_press', defaultSets: makeSets(110, 12, 3) },
+              { id: 'lying_leg_curl', defaultSets: makeSets(27.5, 12, 3) },
+              { id: 'ab_wheel', defaultSets: makeSets(0, 12, 3) }
+            ]
+          },
+          {
+            name: 'Day 3：上肢 B（肩背胸雕塑）',
+            exercises: [
+              { id: 'inc_db', defaultSets: makeSets(20, 10, 3) },
+              { id: 'seated_cable_row', defaultSets: makeSets(45, 10, 3) },
+              { id: 'lat_raise', defaultSets: makeSets(8, 15, 3) },
+              { id: 'face_pull', defaultSets: makeSets(20, 15, 3) },
+              { id: 'db_curl', defaultSets: makeSets(10, 12, 3) }
+            ]
+          },
+          {
+            name: 'Day 4：下肢 B（後側鏈與腿部）',
+            exercises: [
+              { id: 'rdl', defaultSets: makeSets(65, 10, 3) },
+              { id: 'leg_press', defaultSets: makeSets(120, 10, 3) },
+              { id: 'lying_leg_curl', defaultSets: makeSets(30, 12, 3) },
+              { id: 'hanging_leg_raise', defaultSets: makeSets(0, 12, 3) }
+            ]
+          }
+        ]
+      },
+      full_body: {
+        label: '全身 3 日計畫',
+        days: [
+          {
+            name: 'Day 1：全身 A（推與深蹲）',
+            exercises: [
+              { id: 'sq', defaultSets: makeSets(60, 8, 3) },
+              { id: 'bp', defaultSets: makeSets(50, 10, 3) },
+              { id: 'lat_pulldown', defaultSets: makeSets(42.5, 10, 3) },
+              { id: 'lat_raise', defaultSets: makeSets(8, 12, 3) },
+              { id: 'hanging_leg_raise', defaultSets: makeSets(0, 12, 3) }
+            ]
+          },
+          {
+            name: 'Day 2：全身 B（拉與後側鏈）',
+            exercises: [
+              { id: 'rdl', defaultSets: makeSets(55, 10, 3) },
+              { id: 'inc_db', defaultSets: makeSets(18, 10, 3) },
+              { id: 'seated_cable_row', defaultSets: makeSets(40, 10, 3) },
+              { id: 'face_pull', defaultSets: makeSets(18, 15, 3) },
+              { id: 'db_curl', defaultSets: makeSets(10, 12, 3) }
+            ]
+          },
+          {
+            name: 'Day 3：全身 C（腿推與肩臂）',
+            exercises: [
+              { id: 'leg_press', defaultSets: makeSets(100, 12, 3) },
+              { id: 'ohp', defaultSets: makeSets(30, 10, 3) },
+              { id: 'db_row_single', defaultSets: makeSets(16, 10, 3) },
+              { id: 'tricep_push', defaultSets: makeSets(20, 12, 3) },
+              { id: 'ab_wheel', defaultSets: makeSets(0, 12, 3) }
+            ]
+          }
+        ]
+      }
+    };
+    builtinTemplates.ppl_ul_5day = {
+      label: 'PPL + 上下肢 5 日計畫',
+      days: [
+        ...builtinTemplates.ppl.days,
+        {
+          name: 'Day 4：上肢肌肥大',
+          exercises: builtinTemplates.upper_lower.days[2].exercises
+        },
+        {
+          name: 'Day 5：下肢肌肥大',
+          exercises: builtinTemplates.upper_lower.days[3].exercises
+        }
+      ]
+    };
+
+    const chosen = builtinTemplates[detected] || builtinTemplates.ppl;
+    const baseTs = Date.now();
+    const created = chosen.days.map((d, idx) => {
+      const rt = {
+        id: `routine_split_${detected}_${baseTs}_${idx}`,
+        name: d.name,
+        restTime: rRest,
+        exercises: this._sanitizeHypertrophyExercises(d.exercises, bannedIds)
+      };
+      if (typeof ensureRoutineHasWarmup === 'function') ensureRoutineHasWarmup(rt);
+      return rt;
+    });
+
+    const newNames = new Set(created.map(r => r.name));
+    if (Array.isArray(userRoutines)) {
+      const kept = userRoutines.filter(r => r && !newNames.has(r.name));
+      userRoutines = [...created, ...kept];
+    } else {
+      userRoutines = [...created];
+    }
+    if (typeof saveRoutinesToStorage === 'function') saveRoutinesToStorage();
+    if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
+    if (typeof switchTab === 'function' && (!currentWorkout || !Array.isArray(currentWorkout.exercises) || currentWorkout.exercises.length === 0)) {
+      switchTab('workout');
+    }
+
+    const shortLabels = created.map(r => r.name.replace(/（.*）/, '')).join(' / ');
+    return {
+      success: true,
+      splitType: detected,
+      createdCount: created.length,
+      routineIds: created.map(r => r.id),
+      routineNames: created.map(r => r.name),
+      message: `已將【${chosen.label}】共 ${created.length} 個課表（${shortLabels}）加入你的課表庫 ✓`
+    };
+  },
+
   create_new_routine(args = {}) {
-    const { name, exercises, restTime } = args;
-    const rName = name || 'AI 為你量身打造之自訂課表';
+    const { name, exercises, exerciseQueries, restTime, splitType, userUtterance } = args;
+    const detectedSplit = (splitType && ['ppl', 'upper_lower', 'full_body', 'ppl_ul_5day'].includes(String(splitType).toLowerCase()))
+      ? String(splitType).toLowerCase()
+      : this.detectSplitType(`${name || ''} ${userUtterance || ''}`);
+    if (detectedSplit && !(Array.isArray(exercises) && exercises.length > 0)) {
+      return this.create_split_program({ splitType: detectedSplit, routineName: name, restTime, userUtterance });
+    }
+
+    const rName = (name && String(name).trim()) ? String(name).trim() : '自訂肌肥大課表';
     const rtNum = this._toFiniteNum(restTime);
     const rRest = (rtNum !== null && rtNum >= 15) ? Math.min(600, Math.round(rtNum)) : 90;
-    const exList = (Array.isArray(exercises) && exercises.length > 0) ? exercises : [
-      { id: 'bp', defaultSets: [{ weight: 50, reps: 10 }, { weight: 50, reps: 10 }, { weight: 50, reps: 10 }] },
-      { id: 'tricep_push', defaultSets: [{ weight: 20, reps: 12 }, { weight: 20, reps: 12 }, { weight: 20, reps: 12 }] },
-      { id: 'lat_raise', defaultSets: [{ weight: 6, reps: 15 }, { weight: 6, reps: 15 }, { weight: 6, reps: 15 }] }
-    ];
+    const bannedIds = this._getBannedExerciseIds();
+
+    let exList = null;
+    if (Array.isArray(exercises) && exercises.length > 0) {
+      exList = exercises;
+    } else if (Array.isArray(exerciseQueries) && exerciseQueries.length > 0) {
+      const resolved = [];
+      for (const q of exerciseQueries) {
+        const hit = (typeof this.findExerciseFuzzy === 'function') ? this.findExerciseFuzzy(q) : null;
+        if (hit && hit.id) {
+          resolved.push({
+            id: hit.id,
+            name: hit.name,
+            defaultSets: [{ weight: 30, reps: 10 }, { weight: 30, reps: 10 }, { weight: 30, reps: 10 }]
+          });
+        }
+      }
+      if (resolved.length > 0) exList = resolved;
+    }
+
+    if (!exList) {
+      const hint = `${rName} ${userUtterance || ''}`.toLowerCase();
+      if (/背|拉|pull|back/.test(hint)) {
+        exList = [
+          { id: 'lat_pulldown', defaultSets: [{ weight: 45, reps: 10 }, { weight: 45, reps: 10 }, { weight: 45, reps: 10 }] },
+          { id: 'barbell_row', defaultSets: [{ weight: 45, reps: 10 }, { weight: 45, reps: 10 }, { weight: 45, reps: 10 }] },
+          { id: 'seated_cable_row', defaultSets: [{ weight: 40, reps: 10 }, { weight: 40, reps: 10 }, { weight: 40, reps: 10 }] },
+          { id: 'face_pull', defaultSets: [{ weight: 18, reps: 15 }, { weight: 18, reps: 15 }, { weight: 18, reps: 15 }] },
+          { id: 'barbell_curl', defaultSets: [{ weight: 20, reps: 10 }, { weight: 20, reps: 10 }, { weight: 20, reps: 10 }] }
+        ];
+      } else if (/腿|臀|下肢|深蹲|leg|glute|lower/.test(hint)) {
+        exList = [
+          { id: 'sq', defaultSets: [{ weight: 65, reps: 8 }, { weight: 65, reps: 8 }, { weight: 65, reps: 8 }] },
+          { id: 'rdl', defaultSets: [{ weight: 60, reps: 10 }, { weight: 60, reps: 10 }, { weight: 60, reps: 10 }] },
+          { id: 'leg_press', defaultSets: [{ weight: 100, reps: 12 }, { weight: 100, reps: 12 }, { weight: 100, reps: 12 }] },
+          { id: 'lying_leg_curl', defaultSets: [{ weight: 25, reps: 12 }, { weight: 25, reps: 12 }, { weight: 25, reps: 12 }] },
+          { id: 'hanging_leg_raise', defaultSets: [{ weight: 0, reps: 12 }, { weight: 0, reps: 12 }, { weight: 0, reps: 12 }] }
+        ];
+      } else if (/肩|手臂|二頭|三頭|shoulder|arm/.test(hint)) {
+        exList = [
+          { id: 'ohp', defaultSets: [{ weight: 30, reps: 10 }, { weight: 30, reps: 10 }, { weight: 30, reps: 10 }] },
+          { id: 'lat_raise', defaultSets: [{ weight: 8, reps: 12 }, { weight: 8, reps: 12 }, { weight: 8, reps: 12 }] },
+          { id: 'face_pull', defaultSets: [{ weight: 18, reps: 15 }, { weight: 18, reps: 15 }, { weight: 18, reps: 15 }] },
+          { id: 'barbell_curl', defaultSets: [{ weight: 20, reps: 10 }, { weight: 20, reps: 10 }, { weight: 20, reps: 10 }] },
+          { id: 'tricep_push', defaultSets: [{ weight: 22, reps: 12 }, { weight: 22, reps: 12 }, { weight: 22, reps: 12 }] }
+        ];
+      } else {
+        exList = [
+          { id: 'bp', defaultSets: [{ weight: 50, reps: 10 }, { weight: 50, reps: 10 }, { weight: 50, reps: 10 }] },
+          { id: 'inc_db', defaultSets: [{ weight: 18, reps: 10 }, { weight: 18, reps: 10 }, { weight: 18, reps: 10 }] },
+          { id: 'ohp', defaultSets: [{ weight: 30, reps: 10 }, { weight: 30, reps: 10 }, { weight: 30, reps: 10 }] },
+          { id: 'lat_raise', defaultSets: [{ weight: 8, reps: 12 }, { weight: 8, reps: 12 }, { weight: 8, reps: 12 }] },
+          { id: 'tricep_push', defaultSets: [{ weight: 20, reps: 12 }, { weight: 20, reps: 12 }, { weight: 20, reps: 12 }] }
+        ];
+      }
+    }
 
     const newR = {
       id: 'routine_mcp_' + Date.now(),
       name: rName,
       restTime: rRest,
-      exercises: exList
+      exercises: this._sanitizeHypertrophyExercises(exList, bannedIds)
     };
     if (typeof ensureRoutineHasWarmup === 'function') ensureRoutineHasWarmup(newR);
 
@@ -23106,12 +23403,38 @@ const HoldOnMcpTools = {
     if (typeof saveRoutinesToStorage === 'function') saveRoutinesToStorage();
     if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
 
+    const exNames = newR.exercises.map(e => (e.name || e.id)).join('、');
     return {
       success: true,
       routineId: newR.id,
       routineName: newR.name,
       exercisesCount: newR.exercises.length,
-      message: `已成功在個人課表庫建立【${newR.name}】！`
+      exerciseNames: newR.exercises.map(e => e.name || e.id),
+      message: `已建立【${newR.name}】（${newR.exercises.length} 個動作：${exNames}）✓`
+    };
+  },
+
+  delete_routine(args = {}) {
+    const q = String(args.routineName || args.name || '').trim().toLowerCase();
+    if (!q) {
+      return { success: false, error: '請指定要刪除的課表名稱' };
+    }
+    if (!Array.isArray(userRoutines) || userRoutines.length === 0) {
+      return { success: false, error: '目前沒有可刪除的課表' };
+    }
+    const idx = userRoutines.findIndex(r => r && r.name && r.name.toLowerCase().includes(q));
+    if (idx < 0) {
+      return { success: false, error: `在個人課表庫找不到【${args.routineName || args.name}】` };
+    }
+    const [removed] = userRoutines.splice(idx, 1);
+    if (typeof saveRoutinesToStorage === 'function') saveRoutinesToStorage();
+    if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
+    return {
+      success: true,
+      deletedId: removed.id,
+      deletedName: removed.name,
+      remainingCount: userRoutines.length,
+      message: `已從課表庫刪除【${removed.name}】✓`
     };
   },
 
@@ -26004,7 +26327,8 @@ const HoldOnGeminiLiveEngine = {
       '2. 若學員詢問過去一週運動量／次數／概念問題（如「前一週深蹲一次跑步一次夠嗎」），直接用專業建議回答，絕不呼叫完組或改組數工具。',
       '3. 當學員明確要求切換頁面、完組打卡、調整重量/次數/休息時間、加減組、換動作、回報關節痛、記餐/查蛋白質、記錄睡眠、建立或微調課表、或掛斷通話時，務必呼叫對應工具並依據真實回傳結果簡短回覆。',
       '4. 當學員提到「熱身組／暖身組／一開始那組」要改重量或次數時，呼叫 adjust_next_set 必須傳入 setScope="first_warmup"（或指定全部熱身時傳 "warmup_all"），且 applyAllRemaining=false，絕不可改到正式組。',
-      '5. 若學員回報任何疑似受傷、扭到、拉傷、閃到、抽筋、頭暈、胸悶胸痛、發麻或劇痛（>=7/10），必須立刻呼叫 emergency_stop_workout 強制終止訓練、嚴禁換動作繼續練！只有輕中度單純關節不適（4–6/10）才用 handle_joint_pain_safety 安全換動作；若部位與痛感不明先問 1 句確認。'
+      '5. 若學員回報任何疑似受傷、扭到、拉傷、閃到、抽筋、頭暈、胸悶胸痛、發麻或劇痛（>=7/10），必須立刻呼叫 emergency_stop_workout 強制終止訓練、嚴禁換動作繼續練！只有輕中度單純關節不適（4–6/10）才用 handle_joint_pain_safety 安全換動作；若部位與痛感不明先問 1 句確認。',
+      '6. 新增多日分化計畫（如推拉腿/PPL、上下肢/Upper-Lower、全身/Full Body、5天分化）必須呼叫 modify_or_create_routine(mode="create_split", splitType="ppl"|"upper_lower"|"full_body"|"ppl_ul_5day")；建立單日課表用 mode="create" 並填寫明確 routineName；刪除課表用 mode="delete"；修改既有課表重量/次數/休息才用 mode="modify"。'
     ].join('\n');
   },
 
@@ -26165,14 +26489,16 @@ const HoldOnGeminiLiveEngine = {
         },
         {
           name: 'modify_or_create_routine',
-          description: 'Modify an existing saved routine, create a new routine, or prepare a recommended split preview.',
+          description: 'Create a multi-day split plan (PPL/推拉腿, Upper-Lower/上下肢, Full Body/全身, 5-day), create a single custom routine, modify weight/reps/rest of an existing routine, delete a saved routine, or preview a recommended split.',
           behavior: 'NON_BLOCKING',
           parameters: {
             type: 'OBJECT',
             properties: {
-              mode: { type: 'STRING', description: 'modify, create, recommend_preview, or confirm_preview.' },
-              routineName: { type: 'STRING', description: 'Routine name.' },
+              mode: { type: 'STRING', description: 'create_split (for multi-day plans like PPL/推拉腿, Upper-Lower/上下肢, Full Body/全身, 5-day), create (single custom routine), modify (edit weight/reps/rest of an existing routine), delete (remove a saved routine), recommend_preview, or confirm_preview.' },
+              splitType: { type: 'STRING', description: 'ppl, upper_lower, full_body, or ppl_ul_5day (used when mode is create_split).' },
+              routineName: { type: 'STRING', description: 'Routine name (e.g. 練背日, AI 自訂課表).' },
               exerciseId: { type: 'STRING', description: 'Exercise ID or keyword when modifying.' },
+              exerciseQueries: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Optional list of exercise names when creating a custom single-day routine.' },
               weight: { type: 'NUMBER', description: 'Target weight in kg.' },
               reps: { type: 'INTEGER', description: 'Target reps.' },
               restTime: { type: 'INTEGER', description: 'Rest time in seconds.' }
@@ -26391,6 +26717,13 @@ const HoldOnGeminiLiveEngine = {
         if (res && res.success) note = res.message || '飲食入庫 ✓';
       } else if (name === 'modify_or_create_routine' && typeof HoldOnMcpTools !== 'undefined') {
         const mode = String(a.mode || 'modify').toLowerCase().trim();
+        const recentUserText = `${(this._turnUserParts || []).join(' ')} ${this._inputTranscriptBuf || ''}`.trim();
+        const hasModValues = this._toFiniteNum(a.weight) !== null || this._toFiniteNum(a.reps) !== null || this._toFiniteNum(a.restTime) !== null;
+        const splitModes = ['create_split', 'add_split', 'split', 'ppl', 'upper_lower', 'full_body', 'ppl_ul_5day'];
+        const createModes = ['create', 'add', 'new', 'add_routine', 'add_plan'];
+        const detectedFromContext = a.splitType || (typeof HoldOnMcpTools.detectSplitType === 'function' ? HoldOnMcpTools.detectSplitType(`${a.routineName || ''} ${recentUserText}`) : '');
+        const userAskedToCreate = /(?:添加|新增|建立|加入|來一套|給我一套|add|create).*(?:計畫|計劃|課表|plan|routine|split)/i.test(recentUserText);
+
         if (mode === 'confirm_preview' && typeof HoldOnAiCoach !== 'undefined' && typeof HoldOnAiCoach.applyRoutineDraft === 'function') {
           const applied = HoldOnAiCoach.applyRoutineDraft(null, 'start', false);
           if (applied) {
@@ -26400,14 +26733,56 @@ const HoldOnGeminiLiveEngine = {
             res = { success: false, error: '目前沒有待確認的推薦課表預覽' };
           }
         } else if (mode === 'recommend_preview' && typeof HoldOnAiCoach !== 'undefined' && typeof HoldOnAiCoach.executeRecommendRoutineWorkflow === 'function') {
-          const recOut = HoldOnAiCoach.executeRecommendRoutineWorkflow(a.routineName || '推薦課表', {});
+          const recOut = HoldOnAiCoach.executeRecommendRoutineWorkflow(a.routineName || recentUserText || '推薦課表', {});
           if (recOut && recOut.customHtml && typeof HoldOnAiCoach.appendMessage === 'function') {
             HoldOnAiCoach.appendMessage('coach', recOut.reply || '已準備推薦課表預覽', { customHtml: recOut.customHtml, mcpTitle: recOut.mcpTitle, mcpAction: recOut.mcpAction });
           }
           res = { success: true, reply: recOut.reply, previewReady: true };
           note = recOut.mcpTitle || '推薦課表預覽 ✓';
-        } else if (mode === 'create') {
-          res = HoldOnMcpTools.create_new_routine({ name: a.routineName || 'AI 自訂課表', restTime: a.restTime });
+        } else if (mode === 'delete' || mode === 'remove') {
+          res = HoldOnMcpTools.delete_routine({ routineName: a.routineName });
+          if (res && res.success) note = res.message || '已刪除課表 ✓';
+        } else if (splitModes.includes(mode)) {
+          res = HoldOnMcpTools.create_split_program({
+            splitType: a.splitType || (['ppl', 'upper_lower', 'full_body', 'ppl_ul_5day'].includes(mode) ? mode : ''),
+            routineName: a.routineName,
+            restTime: a.restTime,
+            userUtterance: recentUserText
+          });
+          if (res && res.success) note = res.message || '已建立分化計畫 ✓';
+        } else if (createModes.includes(mode)) {
+          if (detectedFromContext) {
+            res = HoldOnMcpTools.create_split_program({
+              splitType: detectedFromContext,
+              routineName: a.routineName,
+              restTime: a.restTime,
+              userUtterance: recentUserText
+            });
+          } else {
+            res = HoldOnMcpTools.create_new_routine({
+              name: a.routineName || '自訂肌肥大課表',
+              restTime: a.restTime,
+              exerciseQueries: a.exerciseQueries,
+              userUtterance: recentUserText
+            });
+          }
+          if (res && res.success) note = res.message || '建立新課表 ✓';
+        } else if (!hasModValues && (detectedFromContext || userAskedToCreate)) {
+          if (detectedFromContext) {
+            res = HoldOnMcpTools.create_split_program({
+              splitType: detectedFromContext,
+              routineName: a.routineName,
+              restTime: a.restTime,
+              userUtterance: recentUserText
+            });
+          } else {
+            res = HoldOnMcpTools.create_new_routine({
+              name: a.routineName || '自訂肌肥大課表',
+              restTime: a.restTime,
+              exerciseQueries: a.exerciseQueries,
+              userUtterance: recentUserText
+            });
+          }
           if (res && res.success) note = res.message || '建立新課表 ✓';
         } else {
           res = HoldOnMcpTools.modify_user_routine({
