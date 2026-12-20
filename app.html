@@ -22814,15 +22814,15 @@ const HoldOnMcpTools = {
         reason: reason || '跳過休息計時'
       };
     }
-    if (act === 'reset') {
+    if (act === 'reset' || act === 'start') {
       const st = this.get_workout_state();
       const defaultRest = Math.max(10, Math.min(600, Number((st && st.exerciseRestSetting) || 120)));
-      startRestTimer(defaultRest);
+      startRestTimer(this._toFiniteNum(setSeconds) !== null ? Math.max(5, Math.min(600, Math.round(this._toFiniteNum(setSeconds)))) : defaultRest);
       return {
         success: true,
         reset: true,
         currentRestSeconds: restSecondsLeft,
-        reason: reason || '重設休息計時'
+        reason: reason || (act === 'start' ? '開始休息計時' : '重設休息計時')
       };
     }
     const secVal = this._toFiniteNum(setSeconds);
@@ -23438,8 +23438,657 @@ const HoldOnMcpTools = {
     };
   },
 
+  _resolveDateStr(rawDate = '') {
+    const today = (typeof getLocalDateStr === 'function') ? getLocalDateStr() : new Date().toISOString().slice(0, 10);
+    const s = String(rawDate || '').trim().toLowerCase();
+    if (!s || s === 'today' || s === '今日' || s === '今天') return today;
+    const base = new Date(`${today}T12:00:00`);
+    const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (s === 'yesterday' || s === '昨日' || s === '昨天' || s === '尋日') {
+      base.setDate(base.getDate() - 1);
+      return fmt(base);
+    }
+    if (s === 'tomorrow' || s === '明日' || s === '明天' || s === '聽日') {
+      base.setDate(base.getDate() + 1);
+      return fmt(base);
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const m = s.match(/^(\d{1,2})[\/\-月](\d{1,2})/);
+    if (m) {
+      const d2 = new Date(base.getFullYear(), Math.max(0, Number(m[1]) - 1), Number(m[2]));
+      return fmt(d2);
+    }
+    return (typeof HoldOnNutritionEngine !== 'undefined' && HoldOnNutritionEngine.currentDateStr) ? HoldOnNutritionEngine.currentDateStr : today;
+  },
+
+  get_full_app_snapshot() {
+    let activeTab = 'workout';
+    try {
+      const el = document.querySelector('.view-content.active');
+      if (el && el.id) activeTab = el.id.replace(/^view-/, '');
+    } catch (e) {}
+    const uid = (typeof getCurrentUserId === 'function') ? getCurrentUserId() : 'u1';
+    const today = (typeof getLocalDateStr === 'function') ? getLocalDateStr() : new Date().toISOString().slice(0, 10);
+    const wState = this.get_workout_state();
+    const activeExercises = (wState.inWorkout && typeof currentWorkout !== 'undefined' && currentWorkout && Array.isArray(currentWorkout.exercises))
+      ? currentWorkout.exercises.map((ex, i) => ({
+          index: i,
+          id: ex.id,
+          name: ex.name,
+          setsCount: Array.isArray(ex.sets) ? ex.sets.length : 0,
+          completedCount: Array.isArray(ex.sets) ? ex.sets.filter(s => s.completed).length : 0
+        }))
+      : [];
+    const savedRoutines = (Array.isArray(userRoutines) ? userRoutines : []).map(r => ({
+      id: r.id,
+      name: r.name,
+      restTime: r.restTime || 90,
+      exercises: (Array.isArray(r.exercises) ? r.exercises : []).map(e => e.name || (typeof findExerciseById === 'function' ? findExerciseById(e.id)?.name : '') || e.id)
+    }));
+    const nutDate = (typeof HoldOnNutritionEngine !== 'undefined' && HoldOnNutritionEngine.currentDateStr) ? HoldOnNutritionEngine.currentDateStr : today;
+    const nutSum = this.get_nutrition_summary(nutDate);
+    const nutLogs = (typeof HoldOnNutritionEngine !== 'undefined' && typeof HoldOnNutritionEngine.getDailyLogs === 'function')
+      ? HoldOnNutritionEngine.getDailyLogs(nutDate)
+      : [];
+    let recToday = null;
+    try { recToday = JSON.parse(localStorage.getItem(`holdon_${uid}_recovery_${today}`) || 'null'); } catch (e) {}
+    const muscleKeys = ['chest', 'back', 'shoulders', 'quads', 'hamstrings', 'glutes', 'biceps', 'triceps', 'abs', 'calves'];
+    const muscles = {};
+    if (typeof HoldOnRecoveryEngine !== 'undefined' && typeof HoldOnRecoveryEngine.getMuscleRecoveryState === 'function') {
+      for (const mk of muscleKeys) {
+        try { muscles[mk] = HoldOnRecoveryEngine.getMuscleRecoveryState(mk); } catch (e) {}
+      }
+    }
+    let historyArr = [];
+    try { historyArr = JSON.parse(localStorage.getItem(getUserStorageKey('history')) || '[]'); } catch (e) {}
+    let lifetimeVol = 0, lifetimePrs = 0;
+    historyArr.forEach(h => { lifetimeVol += Number(h.totalVolume || 0); lifetimePrs += Number(h.prCount || 0); });
+    const prs = (typeof getExercisePRs === 'function') ? (getExercisePRs() || {}) : {};
+    const u = (typeof currentActiveUser !== 'undefined' && currentActiveUser) ? currentActiveUser : {};
+    return {
+      success: true,
+      activeTab,
+      workoutState: { ...wState, exercises: activeExercises },
+      savedRoutines,
+      nutrition: {
+        date: nutDate,
+        summary: nutSum,
+        meals: nutLogs.map(m => ({ id: m.id, name: m.name, calories: m.calories, protein: m.protein, carbs: m.carbs, fat: m.fat, mealType: m.mealType, time: m.time }))
+      },
+      recovery: { today: recToday, muscles },
+      historySummary: {
+        totalWorkouts: historyArr.length,
+        lifetimeVolume: lifetimeVol,
+        totalPrs: lifetimePrs,
+        recentWorkouts: historyArr.slice(0, 5).map(h => ({ id: h.id, name: h.name, date: h.date, totalVolume: h.totalVolume, prCount: h.prCount })),
+        topPRs: Object.entries(prs).slice(0, 10).map(([exName, p]) => ({ exercise: exName, ...p }))
+      },
+      profile: {
+        name: u.name || '', gender: u.gender || 'male', age: u.age || null,
+        height: u.height || null, weight: u.weight || null, bodyFat: u.bodyFat || null,
+        goal: u.goal || 'muscle', experience: u.experience || 'intermediate',
+        weeklyDays: u.weeklyDays || 4, dietStyle: u.dietStyle || 'eating_out',
+        dietRestrictions: u.dietRestrictions || [], jointLimits: u.jointLimits || []
+      },
+      settings: {
+        theme: typeof HoldOnThemeEngine !== 'undefined' ? HoldOnThemeEngine.theme : 'dark',
+        fontSize: typeof HoldOnThemeEngine !== 'undefined' ? HoldOnThemeEngine.fontSize : 'normal',
+        lang: typeof HoldOnVoiceEngine !== 'undefined' ? HoldOnVoiceEngine.outputLang : 'zh',
+        voiceGender: typeof HoldOnVoiceEngine !== 'undefined' ? HoldOnVoiceEngine.neuralGender : 'female',
+        volume: typeof HoldOnVoiceEngine !== 'undefined' ? HoldOnVoiceEngine.voiceVolume : 1,
+        speechRate: typeof HoldOnVoiceEngine !== 'undefined' ? HoldOnVoiceEngine.speechRate : '1.0',
+        muted: typeof HoldOnVoiceEngine !== 'undefined' ? HoldOnVoiceEngine.voiceMuted : false,
+        soundEffects: typeof HoldOnVoiceEngine !== 'undefined' ? HoldOnVoiceEngine.soundEffectsEnabled : true
+      },
+      store: {
+        billingCycle: typeof HoldOnStoreEngine !== 'undefined' ? HoldOnStoreEngine.billingCycle : 'annual',
+        activePlanId: typeof HoldOnStoreEngine !== 'undefined' ? HoldOnStoreEngine.activePlanId : 'free',
+        savedGearIds: typeof HoldOnStoreEngine !== 'undefined' ? HoldOnStoreEngine.savedGearIds : [],
+        unlockedAddons: typeof HoldOnStoreEngine !== 'undefined' ? HoldOnStoreEngine.unlockedAddons : []
+      }
+    };
+  },
+
+  manage_workout_session(args = {}) {
+    const act = String(args.action || '').toLowerCase().trim();
+    if (act === 'start_routine') {
+      if (!Array.isArray(userRoutines) || userRoutines.length === 0) {
+        return { success: false, error: '目前沒有已儲存的課表可供開始訓練，請先建立課表' };
+      }
+      let target = null;
+      const q = String(args.routineName || '').trim().toLowerCase();
+      if (q) {
+        target = userRoutines.find(r => r && r.name && r.name.toLowerCase().includes(q));
+        if (!target) return { success: false, error: `在課表庫找不到【${args.routineName}】` };
+      } else {
+        target = userRoutines[0];
+      }
+      if (typeof startWorkoutFromRoutine === 'function') startWorkoutFromRoutine(target.id);
+      return {
+        success: true,
+        routineId: target.id,
+        routineName: target.name,
+        exercisesCount: Array.isArray(target.exercises) ? target.exercises.length : 0,
+        message: `已開始訓練【${target.name}】✓`
+      };
+    }
+    if (act === 'start_blank') {
+      const wName = String(args.workoutName || args.routineName || '自由訓練').trim();
+      if (typeof startNewWorkout === 'function') startNewWorkout(wName, []);
+      const added = [];
+      if (Array.isArray(args.exerciseQueries) && typeof addExerciseToWorkout === 'function') {
+        for (const q of args.exerciseQueries) {
+          const hit = typeof this.findExerciseFuzzy === 'function' ? this.findExerciseFuzzy(q) : null;
+          if (hit && hit.id) {
+            addExerciseToWorkout(hit.id);
+            added.push(hit.name || hit.id);
+          }
+        }
+      }
+      if (typeof closeExerciseModal === 'function') closeExerciseModal();
+      return {
+        success: true,
+        workoutName: wName,
+        addedExercises: added,
+        message: `已開始【${wName}】${added.length > 0 ? `（已加入 ${added.join('、')}）` : ''} ✓`
+      };
+    }
+    if (act === 'finish') {
+      if (typeof currentWorkout === 'undefined' || !currentWorkout) {
+        return { success: false, error: '目前沒有進行中的訓練' };
+      }
+      const finRes = (typeof finishWorkout === 'function') ? finishWorkout(true, { silentAlert: true }) : null;
+      if (finRes && finRes.saved === false && typeof switchTab === 'function') {
+        switchTab('workout');
+      }
+      return {
+        success: true,
+        saved: Boolean(finRes && finRes.saved !== false),
+        completedSets: finRes ? finRes.completedSets : 0,
+        totalVolume: finRes ? finRes.totalVolume : 0,
+        prCount: finRes ? finRes.prCount : 0,
+        message: (finRes && finRes.completedSets > 0)
+          ? `已完成並儲存訓練！共 ${finRes.completedSets} 組，總訓練量 ${finRes.totalVolume}kg${finRes.prCount > 0 ? `，突破 ${finRes.prCount} 項 PR` : ''} ✓`
+          : '目前尚未完成任何組數，已結束並返回課表頁 ✓'
+      };
+    }
+    if (act === 'discard') {
+      if (typeof currentWorkout === 'undefined' || !currentWorkout) {
+        return { success: false, error: '目前沒有進行中的訓練' };
+      }
+      if (typeof workoutTimer !== 'undefined' && workoutTimer) clearInterval(workoutTimer);
+      if (typeof stopRestTimer === 'function') stopRestTimer();
+      currentWorkout = null;
+      const finBtn = typeof document !== 'undefined' ? document.getElementById('finish-btn') : null;
+      if (finBtn) finBtn.style.display = 'none';
+      if (typeof switchTab === 'function') switchTab('workout');
+      return { success: true, discarded: true, message: '已放棄並結束目前訓練 ✓' };
+    }
+    if (act === 'toggle_set_check' || act === 'set_set_tag') {
+      if (typeof currentWorkout === 'undefined' || !currentWorkout || !Array.isArray(currentWorkout.exercises) || currentWorkout.exercises.length === 0) {
+        return { success: false, error: '目前沒有進行中的訓練' };
+      }
+      let exIdx = 0;
+      const exQ = String(args.exerciseQuery || '').trim();
+      if (exQ) {
+        const ref = typeof this.findExerciseFuzzy === 'function' ? this.findExerciseFuzzy(exQ) : null;
+        const foundIdx = currentWorkout.exercises.findIndex(e => (ref && e.id === ref.id) || (e.name && e.name.toLowerCase().includes(exQ.toLowerCase())));
+        if (foundIdx < 0) return { success: false, error: `目前訓練找不到動作「${exQ}」` };
+        exIdx = foundIdx;
+      } else {
+        const curIdx = currentWorkout.exercises.findIndex(e => Array.isArray(e.sets) && e.sets.some(s => !s.completed));
+        exIdx = curIdx >= 0 ? curIdx : 0;
+      }
+      const ex = currentWorkout.exercises[exIdx];
+      if (!Array.isArray(ex.sets) || ex.sets.length === 0) return { success: false, error: '此動作沒有組數' };
+      const reqNum = this._toFiniteNum(args.setIndex);
+      let sIdx = -1;
+      if (reqNum !== null && reqNum >= 1 && reqNum <= ex.sets.length) {
+        sIdx = Math.round(reqNum) - 1;
+      } else if (act === 'toggle_set_check' && args.completed === false) {
+        for (let i = ex.sets.length - 1; i >= 0; i--) { if (ex.sets[i].completed) { sIdx = i; break; } }
+      } else {
+        sIdx = ex.sets.findIndex(s => !s.completed);
+      }
+      if (sIdx < 0) sIdx = ex.sets.length - 1;
+      if (act === 'toggle_set_check') {
+        const nextVal = args.completed !== undefined ? Boolean(args.completed) : !ex.sets[sIdx].completed;
+        ex.sets[sIdx].completed = nextVal;
+        if (nextVal && typeof startRestTimer === 'function') startRestTimer(ex.restTime || 120);
+        if (typeof renderActiveExercises === 'function') renderActiveExercises();
+        if (typeof updateLiveStats === 'function') updateLiveStats();
+        return { success: true, exerciseName: ex.name, setNumber: sIdx + 1, completed: nextVal, message: `已將【${ex.name}】第 ${sIdx + 1} 組標記為${nextVal ? '完成' : '未完成'} ✓` };
+      }
+      const tag = String(args.tag || 'N').toUpperCase().trim();
+      if (!['N', 'W', 'D', 'F'].includes(tag)) return { success: false, error: `不支援的組數標籤：${tag}（可用 N/W/D/F）` };
+      ex.sets[sIdx].tag = tag;
+      if (typeof renderActiveExercises === 'function') renderActiveExercises();
+      return { success: true, exerciseName: ex.name, setNumber: sIdx + 1, tag, message: `已將【${ex.name}】第 ${sIdx + 1} 組標籤改為 ${tag} ✓` };
+    }
+    return { success: false, error: `不支援的訓練操作：${act}` };
+  },
+
+  add_exercise_to_routine(args = {}) {
+    const qR = String(args.routineName || '').trim().toLowerCase();
+    if (!Array.isArray(userRoutines) || userRoutines.length === 0) return { success: false, error: '目前沒有已儲存的課表' };
+    const rt = qR ? userRoutines.find(r => r && r.name && r.name.toLowerCase().includes(qR)) : userRoutines[0];
+    if (!rt) return { success: false, error: `找不到課表【${args.routineName}】` };
+    const hit = typeof this.findExerciseFuzzy === 'function' ? this.findExerciseFuzzy(args.exerciseQuery || args.exerciseId || '') : null;
+    if (!hit || !hit.id) return { success: false, error: `找不到動作「${args.exerciseQuery || args.exerciseId || ''}」` };
+    const w = this._toFiniteNum(args.weight);
+    const reps = Math.max(8, Math.round(this._toFiniteNum(args.reps) || 10));
+    const setsCount = Math.max(1, Math.min(8, Math.round(this._toFiniteNum(args.setsCount) || 3)));
+    const safeW = w !== null && w >= 0 ? w : (hit.equip === 'bodyweight' ? 0 : (hit.equip === 'dumbbell' ? 12 : 40));
+    if (!Array.isArray(rt.exercises)) rt.exercises = [];
+    rt.exercises.push({
+      id: hit.id,
+      name: hit.name,
+      defaultSets: Array.from({ length: setsCount }, () => ({ weight: safeW, reps }))
+    });
+    if (typeof saveRoutinesToStorage === 'function') saveRoutinesToStorage();
+    if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
+    return { success: true, routineName: rt.name, exerciseName: hit.name, setsCount, weight: safeW, reps, message: `已在【${rt.name}】新增【${hit.name}】(${safeW}kg × ${reps} × ${setsCount}組) ✓` };
+  },
+
+  remove_exercise_from_routine(args = {}) {
+    const qR = String(args.routineName || '').trim().toLowerCase();
+    if (!Array.isArray(userRoutines) || userRoutines.length === 0) return { success: false, error: '目前沒有已儲存的課表' };
+    const rt = qR ? userRoutines.find(r => r && r.name && r.name.toLowerCase().includes(qR)) : userRoutines[0];
+    if (!rt || !Array.isArray(rt.exercises)) return { success: false, error: `找不到課表【${args.routineName}】` };
+    const exQ = String(args.exerciseQuery || args.exerciseId || '').trim();
+    const ref = typeof this.findExerciseFuzzy === 'function' ? this.findExerciseFuzzy(exQ) : null;
+    const idx = rt.exercises.findIndex(e => (ref && e.id === ref.id) || (e.name && e.name.toLowerCase().includes(exQ.toLowerCase())) || e.id === exQ);
+    if (idx < 0) return { success: false, error: `在【${rt.name}】找不到動作「${exQ}」` };
+    if (rt.exercises.length <= 1) return { success: false, error: '課表至少需保留 1 個動作，若要整張移除請使用刪除課表' };
+    const [removed] = rt.exercises.splice(idx, 1);
+    if (typeof saveRoutinesToStorage === 'function') saveRoutinesToStorage();
+    if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
+    return { success: true, routineName: rt.name, removedExercise: removed.name || removed.id, message: `已從【${rt.name}】移除【${removed.name || removed.id}】✓` };
+  },
+
+  rename_routine(args = {}) {
+    const qR = String(args.routineName || '').trim().toLowerCase();
+    const nextName = String(args.newRoutineName || '').trim();
+    if (!nextName) return { success: false, error: '請提供新的課表名稱' };
+    if (!Array.isArray(userRoutines) || userRoutines.length === 0) return { success: false, error: '目前沒有已儲存的課表' };
+    const rt = qR ? userRoutines.find(r => r && r.name && r.name.toLowerCase().includes(qR)) : userRoutines[0];
+    if (!rt) return { success: false, error: `找不到課表【${args.routineName}】` };
+    const oldName = rt.name;
+    rt.name = nextName;
+    if (typeof saveRoutinesToStorage === 'function') saveRoutinesToStorage();
+    if (typeof renderRoutinesPage === 'function') renderRoutinesPage();
+    return { success: true, oldName, newName: nextName, message: `已將【${oldName}】改名為【${nextName}】✓` };
+  },
+
+  create_custom_exercise(args = {}) {
+    const nm = String(args.name || args.exerciseQuery || '').trim();
+    if (!nm) return { success: false, error: '請提供自訂動作名稱' };
+    const catMap = { chest: '胸肌', back: '背部', legs: '腿部', shoulders: '肩部', arms: '手臂', core: '核心' };
+    const eqMap = { barbell: '槓鈴', dumbbell: '啞鈴', machine: '器械', cable: '滑輪', bodyweight: '徒手' };
+    const cat = catMap[args.category] ? args.category : (/背|拉/.test(nm) ? 'back' : (/腿|臀|蹲/.test(nm) ? 'legs' : (/肩/.test(nm) ? 'shoulders' : (/二頭|三頭|臂/.test(nm) ? 'arms' : (/腹|核心/.test(nm) ? 'core' : 'chest')))));
+    const equip = eqMap[args.equipment] ? args.equipment : (/啞鈴/.test(nm) ? 'dumbbell' : (/槓鈴/.test(nm) ? 'barbell' : (/滑輪|繩索/.test(nm) ? 'cable' : (/徒手/.test(nm) ? 'bodyweight' : 'machine'))));
+    const newEx = {
+      id: `custom_${Date.now()}`,
+      name: nm,
+      cat,
+      catName: catMap[cat] || '胸肌',
+      equip,
+      equipName: eqMap[equip] || '器械',
+      target: catMap[cat] || '肌肥大',
+      isCustom: true
+    };
+    if (!Array.isArray(userCustomExercises)) userCustomExercises = [];
+    userCustomExercises.unshift(newEx);
+    try { localStorage.setItem(getUserStorageKey('custom_exercises'), JSON.stringify(userCustomExercises)); } catch (e) {}
+    if (typeof renderLibExercises === 'function') renderLibExercises();
+    if (args.addToActiveWorkout && typeof currentWorkout !== 'undefined' && currentWorkout && typeof addExerciseToWorkout === 'function') {
+      addExerciseToWorkout(newEx.id);
+    }
+    return { success: true, exerciseId: newEx.id, name: newEx.name, category: cat, equipment: equip, message: `已建立自訂動作【${newEx.name}】✓` };
+  },
+
+  manage_nutrition_records(args = {}) {
+    const act = String(args.action || 'get_meals').toLowerCase().trim();
+    const dateStr = this._resolveDateStr(args.date);
+    const logs = (typeof HoldOnNutritionEngine !== 'undefined' && typeof HoldOnNutritionEngine.getDailyLogs === 'function')
+      ? HoldOnNutritionEngine.getDailyLogs(dateStr)
+      : [];
+    if (act === 'get_meals') {
+      return {
+        success: true,
+        date: dateStr,
+        summary: this.get_nutrition_summary(dateStr),
+        meals: logs.map(m => ({ id: m.id, name: m.name, calories: m.calories, protein: m.protein, carbs: m.carbs, fat: m.fat, mealType: m.mealType, time: m.time }))
+      };
+    }
+    if (act === 'change_date') {
+      if (typeof HoldOnNutritionEngine !== 'undefined') {
+        HoldOnNutritionEngine.currentDateStr = dateStr;
+        if (typeof HoldOnNutritionEngine.renderNutritionPage === 'function') HoldOnNutritionEngine.renderNutritionPage();
+      }
+      if (typeof switchTab === 'function') switchTab('nutrition');
+      return { success: true, date: dateStr, mealsCount: logs.length, message: `已切換飲食紀錄至 ${dateStr}（共 ${logs.length} 筆）✓` };
+    }
+    if (act === 'delete_meal') {
+      if (logs.length === 0) return { success: false, error: `${dateStr} 目前沒有可刪除的餐點紀錄` };
+      let idx = -1;
+      const q = String(args.mealName || args.foodName || '').trim().toLowerCase();
+      if (args.deleteLast) idx = 0;
+      else if (q) idx = logs.findIndex(m => m && m.name && m.name.toLowerCase().includes(q));
+      if (idx < 0) return { success: false, error: `在 ${dateStr} 找不到餐點「${args.mealName || args.foodName || ''}」` };
+      const [removed] = logs.splice(idx, 1);
+      HoldOnNutritionEngine.saveDailyLogs(logs, dateStr);
+      HoldOnNutritionEngine.currentDateStr = dateStr;
+      if (typeof HoldOnNutritionEngine.renderNutritionPage === 'function') HoldOnNutritionEngine.renderNutritionPage();
+      if (typeof HoldOnCalendarEngine !== 'undefined' && typeof HoldOnCalendarEngine.renderCalendar === 'function') HoldOnCalendarEngine.renderCalendar();
+      return { success: true, date: dateStr, deletedMeal: removed.name, remainingCount: logs.length, message: `已刪除 ${dateStr} 的餐點【${removed.name}】✓` };
+    }
+    if (act === 'edit_meal') {
+      if (logs.length === 0) return { success: false, error: `${dateStr} 目前沒有可修改的餐點紀錄` };
+      let idx = -1;
+      const q = String(args.mealName || args.foodName || '').trim().toLowerCase();
+      if (args.editLast) idx = 0;
+      else if (q) idx = logs.findIndex(m => m && m.name && m.name.toLowerCase().includes(q));
+      if (idx < 0) return { success: false, error: `在 ${dateStr} 找不到餐點「${args.mealName || args.foodName || ''}」` };
+      const m = logs[idx];
+      if (args.newFoodName && String(args.newFoodName).trim()) m.name = String(args.newFoodName).trim();
+      if (this._toFiniteNum(args.calories) !== null) m.calories = Math.max(0, Math.round(this._toFiniteNum(args.calories)));
+      if (this._toFiniteNum(args.protein) !== null) m.protein = Math.max(0, Math.round(this._toFiniteNum(args.protein)));
+      if (this._toFiniteNum(args.carbs) !== null) m.carbs = Math.max(0, Math.round(this._toFiniteNum(args.carbs)));
+      if (this._toFiniteNum(args.fat) !== null) m.fat = Math.max(0, Math.round(this._toFiniteNum(args.fat)));
+      if (['breakfast', 'lunch', 'dinner', 'snack'].includes(String(args.mealType || '').toLowerCase())) {
+        const mNames = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', snack: '點心' };
+        m.mealType = String(args.mealType).toLowerCase();
+        m.mealTypeName = mNames[m.mealType];
+      }
+      HoldOnNutritionEngine.saveDailyLogs(logs, dateStr);
+      HoldOnNutritionEngine.currentDateStr = dateStr;
+      if (typeof HoldOnNutritionEngine.renderNutritionPage === 'function') HoldOnNutritionEngine.renderNutritionPage();
+      if (typeof HoldOnCalendarEngine !== 'undefined' && typeof HoldOnCalendarEngine.renderCalendar === 'function') HoldOnCalendarEngine.renderCalendar();
+      return { success: true, date: dateStr, meal: m, message: `已更新餐點【${m.name}】(${m.calories} kcal | P:${m.protein}g) ✓` };
+    }
+    return { success: false, error: `不支援的飲食操作：${act}` };
+  },
+
+  manage_recovery_view(args = {}) {
+    const act = String(args.action || 'get_status').toLowerCase().trim();
+    const uid = (typeof getCurrentUserId === 'function') ? getCurrentUserId() : 'u1';
+    const today = (typeof getLocalDateStr === 'function') ? getLocalDateStr() : new Date().toISOString().slice(0, 10);
+    const muscleKeys = ['chest', 'back', 'shoulders', 'quads', 'hamstrings', 'glutes', 'biceps', 'triceps', 'abs', 'calves'];
+    if (act === 'get_status') {
+      let rec = null;
+      try { rec = JSON.parse(localStorage.getItem(`holdon_${uid}_recovery_${today}`) || 'null'); } catch (e) {}
+      const muscles = {};
+      if (typeof HoldOnRecoveryEngine !== 'undefined' && typeof HoldOnRecoveryEngine.getMuscleRecoveryState === 'function') {
+        muscleKeys.forEach(mk => { try { muscles[mk] = HoldOnRecoveryEngine.getMuscleRecoveryState(mk); } catch (e) {} });
+      }
+      return { success: true, today: rec, muscles, message: '已讀取今日睡眠與各肌群恢復狀態 ✓' };
+    }
+    if (act === 'toggle_body_view') {
+      const view = String(args.view || 'front').toLowerCase().includes('back') ? 'back' : 'front';
+      if (typeof switchTab === 'function') switchTab('recovery');
+      if (typeof HoldOnRecoveryEngine !== 'undefined' && typeof HoldOnRecoveryEngine.toggleBodyView === 'function') {
+        HoldOnRecoveryEngine.toggleBodyView(view);
+      }
+      return { success: true, view, message: `已切換恢復人體圖至${view === 'back' ? '背面' : '正面'} ✓` };
+    }
+    if (act === 'inspect_muscle') {
+      const q = String(args.muscle || '').trim().toLowerCase();
+      let key = 'chest';
+      if (/背|back|lat/.test(q)) key = 'back';
+      else if (/肩|膊|shoulder|delt/.test(q)) key = 'shoulders';
+      else if (/股四頭|大腿前|quad/.test(q)) key = 'quads';
+      else if (/腿後|股二頭|hamstring/.test(q)) key = 'hamstrings';
+      else if (/臀|glute/.test(q)) key = 'glutes';
+      else if (/二頭|bicep/.test(q)) key = 'biceps';
+      else if (/三頭|tricep/.test(q)) key = 'triceps';
+      else if (/腹|核心|ab|core/.test(q)) key = 'abs';
+      else if (/小腿|calf|calves/.test(q)) key = 'calves';
+      const side = ['back', 'hamstrings', 'glutes', 'triceps', 'calves'].includes(key) ? 'back' : 'front';
+      if (typeof switchTab === 'function') switchTab('recovery');
+      if (typeof HoldOnRecoveryEngine !== 'undefined') {
+        if (typeof HoldOnRecoveryEngine.toggleBodyView === 'function') HoldOnRecoveryEngine.toggleBodyView(side);
+        if (typeof HoldOnRecoveryEngine.selectMuscle === 'function') HoldOnRecoveryEngine.selectMuscle(key);
+      }
+      const state = (typeof HoldOnRecoveryEngine !== 'undefined' && typeof HoldOnRecoveryEngine.getMuscleRecoveryState === 'function')
+        ? HoldOnRecoveryEngine.getMuscleRecoveryState(key)
+        : null;
+      return { success: true, muscle: key, view: side, state, message: `已切換至【${key}】恢復狀態 ✓` };
+    }
+    return { success: false, error: `不支援的恢復操作：${act}` };
+  },
+
+  manage_records_and_history(args = {}) {
+    const act = String(args.action || 'get_history').toLowerCase().trim();
+    let history = [];
+    try { history = JSON.parse(localStorage.getItem(getUserStorageKey('history')) || '[]'); } catch (e) {}
+    if (act === 'get_history') {
+      const limit = Math.max(1, Math.min(50, Math.round(this._toFiniteNum(args.limit) || 10)));
+      let lifetimeVol = 0, lifetimePrs = 0;
+      history.forEach(h => { lifetimeVol += Number(h.totalVolume || 0); lifetimePrs += Number(h.prCount || 0); });
+      return {
+        success: true,
+        totalWorkouts: history.length,
+        lifetimeVolume: lifetimeVol,
+        totalPrs: lifetimePrs,
+        workouts: history.slice(0, limit)
+      };
+    }
+    if (act === 'get_prs') {
+      const prs = (typeof getExercisePRs === 'function') ? (getExercisePRs() || {}) : {};
+      const q = String(args.exerciseQuery || '').trim().toLowerCase();
+      const entries = Object.entries(prs).filter(([nm]) => !q || nm.toLowerCase().includes(q));
+      return {
+        success: true,
+        count: entries.length,
+        prs: entries.map(([exercise, data]) => ({ exercise, ...data }))
+      };
+    }
+    if (act === 'inspect_date') {
+      const dateStr = this._resolveDateStr(args.date);
+      if (typeof switchTab === 'function') switchTab('records');
+      if (typeof HoldOnCalendarEngine !== 'undefined' && typeof HoldOnCalendarEngine.selectDay === 'function') {
+        HoldOnCalendarEngine.selectDay(dateStr);
+      }
+      const record = (typeof HoldOnCalendarEngine !== 'undefined' && typeof HoldOnCalendarEngine.getDailyRecord === 'function')
+        ? HoldOnCalendarEngine.getDailyRecord(dateStr)
+        : null;
+      return { success: true, date: dateStr, record, message: `已查看 ${dateStr} 紀錄 ✓` };
+    }
+    if (act === 'repeat_workout') {
+      if (history.length === 0) return { success: false, error: '目前沒有歷史訓練可供重複' };
+      const q = String(args.workoutName || '').trim().toLowerCase();
+      const rec = q ? history.find(h => h && h.name && h.name.toLowerCase().includes(q)) : history[0];
+      if (!rec) return { success: false, error: `找不到歷史訓練【${args.workoutName}】` };
+      const exList = (Array.isArray(rec.exercises) ? rec.exercises : []).map(ex => ({
+        ...ex,
+        sets: (Array.isArray(ex.sets) ? ex.sets : []).map(s => ({ ...s, completed: false, isPR: false }))
+      }));
+      if (typeof startNewWorkout === 'function') startNewWorkout(rec.name, exList);
+      return { success: true, workoutName: rec.name, exercisesCount: exList.length, message: `已重複啟動歷史訓練【${rec.name}】✓` };
+    }
+    if (act === 'delete_history') {
+      if (history.length === 0) return { success: false, error: '目前沒有歷史訓練可供刪除' };
+      let idx = -1;
+      const q = String(args.workoutName || '').trim().toLowerCase();
+      if (args.deleteLast) idx = 0;
+      else if (q) idx = history.findIndex(h => h && h.name && h.name.toLowerCase().includes(q));
+      if (idx < 0) return { success: false, error: `找不到歷史訓練【${args.workoutName || ''}】` };
+      const [removed] = history.splice(idx, 1);
+      try { localStorage.setItem(getUserStorageKey('history'), JSON.stringify(history)); } catch (e) {}
+      if (typeof renderHistory === 'function') renderHistory();
+      if (typeof HoldOnCalendarEngine !== 'undefined' && typeof HoldOnCalendarEngine.renderCalendar === 'function') HoldOnCalendarEngine.renderCalendar();
+      return { success: true, deletedName: removed.name, remainingCount: history.length, message: `已刪除歷史紀錄【${removed.name}】✓` };
+    }
+    return { success: false, error: `不支援的紀錄操作：${act}` };
+  },
+
+  manage_store(args = {}) {
+    if (typeof HoldOnStoreEngine === 'undefined') return { success: false, error: '商店模組未載入' };
+    const act = String(args.action || 'list').toLowerCase().trim();
+    if (act === 'list') {
+      return {
+        success: true,
+        billingCycle: HoldOnStoreEngine.billingCycle,
+        activePlanId: HoldOnStoreEngine.activePlanId,
+        savedGearIds: HoldOnStoreEngine.savedGearIds,
+        unlockedAddons: HoldOnStoreEngine.unlockedAddons,
+        plans: HoldOnStoreEngine.PLANS.map(p => ({ id: p.id, name: p.name, monthlyPrice: p.monthlyPrice, annualPrice: p.annualPrice })),
+        addons: HoldOnStoreEngine.ADDONS.map(a => ({ id: a.id, name: a.name, price: a.price })),
+        gear: HoldOnStoreEngine.GEAR_ITEMS.map(g => ({ id: g.id, name: g.name, price: g.price, joint: g.joint }))
+      };
+    }
+    if (typeof switchTab === 'function') switchTab('store');
+    if (act === 'set_billing_cycle') {
+      const cycle = /year|annual|年/.test(String(args.billingCycle || '').toLowerCase()) ? 'annual' : 'monthly';
+      HoldOnStoreEngine.setBillingCycle(cycle);
+      return { success: true, billingCycle: cycle, message: `已切換商店計費為${cycle === 'annual' ? '年繳優惠' : '月繳'} ✓` };
+    }
+    if (act === 'view_plan' || act === 'select_plan') {
+      const pRaw = String(args.planId || 'pro').toLowerCase();
+      const pid = pRaw.includes('elite') || pRaw.includes('旗艦') ? 'elite' : (pRaw.includes('free') || pRaw.includes('免費') ? 'free' : 'pro');
+      if (act === 'view_plan') HoldOnStoreEngine.viewPlan(pid);
+      else HoldOnStoreEngine.selectPlan(pid);
+      return { success: true, planId: pid, message: `已${act === 'view_plan' ? '檢視' : '選擇'}方案【${pid.toUpperCase()}】✓` };
+    }
+    if (act === 'unlock_addon') {
+      const q = String(args.addonQuery || '').trim().toLowerCase();
+      const hit = HoldOnStoreEngine.ADDONS.find(a => a.id.toLowerCase() === q || a.name.toLowerCase().includes(q));
+      if (!hit) return { success: false, error: `找不到擴充包「${args.addonQuery || ''}」` };
+      HoldOnStoreEngine.unlockAddon(hit.id);
+      return { success: true, addonId: hit.id, name: hit.name, message: `已解鎖擴充包【${hit.name}】✓` };
+    }
+    if (act === 'toggle_gear_save' || act === 'focus_gear') {
+      const q = String(args.gearQuery || '').trim().toLowerCase();
+      const hit = HoldOnStoreEngine.GEAR_ITEMS.find(g => g.id.toLowerCase() === q || g.name.toLowerCase().includes(q) || (q.includes('護腕') && g.joint === 'wrist') || (q.includes('助力') && g.joint === 'grip') || (q.includes('護膝') && g.joint === 'knee') || (q.includes('腰帶') && g.joint === 'lowerBack'));
+      if (!hit) return { success: false, error: `找不到裝備「${args.gearQuery || ''}」` };
+      if (act === 'focus_gear') HoldOnStoreEngine.focusGear(hit.id);
+      else HoldOnStoreEngine.toggleGearSaved(hit.id);
+      return { success: true, gearId: hit.id, name: hit.name, message: `已${act === 'focus_gear' ? '定位至' : '切換收藏'}裝備【${hit.name}】✓` };
+    }
+    return { success: false, error: `不支援的商店操作：${act}` };
+  },
+
+  manage_profile_and_settings(args = {}) {
+    const act = String(args.action || '').toLowerCase().trim();
+    const uid = (typeof getCurrentUserId === 'function') ? getCurrentUserId() : 'u1';
+    if (act === 'update_profile') {
+      if (typeof currentActiveUser === 'undefined' || !currentActiveUser) return { success: false, error: '尚未登入帳號' };
+      if (args.name && String(args.name).trim()) currentActiveUser.name = String(args.name).trim();
+      if (this._toFiniteNum(args.weight) !== null && this._toFiniteNum(args.weight) > 0) currentActiveUser.weight = this._toFiniteNum(args.weight);
+      if (this._toFiniteNum(args.bodyFat) !== null && this._toFiniteNum(args.bodyFat) >= 0) currentActiveUser.bodyFat = this._toFiniteNum(args.bodyFat);
+      if (this._toFiniteNum(args.height) !== null && this._toFiniteNum(args.height) > 0) currentActiveUser.height = this._toFiniteNum(args.height);
+      if (this._toFiniteNum(args.age) !== null && this._toFiniteNum(args.age) > 0) currentActiveUser.age = Math.round(this._toFiniteNum(args.age));
+      if (['male', 'female'].includes(args.gender)) currentActiveUser.gender = args.gender;
+      if (['muscle', 'fatloss', 'fitness'].includes(args.goal)) currentActiveUser.goal = args.goal;
+      if (['beginner', 'novice', 'intermediate', 'advanced'].includes(args.experience)) currentActiveUser.experience = args.experience;
+      if (this._toFiniteNum(args.weeklyDays) !== null) currentActiveUser.weeklyDays = Math.max(1, Math.min(7, Math.round(this._toFiniteNum(args.weeklyDays))));
+      if (args.dietStyle) currentActiveUser.dietStyle = String(args.dietStyle);
+      if (Array.isArray(args.dietRestrictions)) currentActiveUser.dietRestrictions = args.dietRestrictions;
+      if (Array.isArray(args.jointLimits)) currentActiveUser.jointLimits = args.jointLimits;
+      if (typeof saveUsersToStorage === 'function' && typeof currentUsersList !== 'undefined') saveUsersToStorage(currentUsersList);
+      if (typeof updateHeaderUserDisplay === 'function') updateHeaderUserDisplay();
+      if (typeof renderUserCenter === 'function') renderUserCenter();
+      if (typeof loadSettingsProfileData === 'function') loadSettingsProfileData();
+      if (typeof HoldOnNutritionEngine !== 'undefined' && typeof HoldOnNutritionEngine.renderNutritionPage === 'function') HoldOnNutritionEngine.renderNutritionPage();
+      const targets = (typeof HoldOnNutritionEngine !== 'undefined' && typeof HoldOnNutritionEngine.calculateUserTargets === 'function')
+        ? HoldOnNutritionEngine.calculateUserTargets()
+        : null;
+      return { success: true, profile: { name: currentActiveUser.name, weight: currentActiveUser.weight, bodyFat: currentActiveUser.bodyFat, height: currentActiveUser.height, goal: currentActiveUser.goal, experience: currentActiveUser.experience }, targets, message: '已更新個人檔案與體態數據 ✓' };
+    }
+    if (act === 'update_appearance') {
+      if (typeof HoldOnThemeEngine === 'undefined') return { success: false, error: '主題模組未載入' };
+      const changes = [];
+      if (['dark', 'light', 'system'].includes(args.theme)) {
+        HoldOnThemeEngine.setTheme(args.theme);
+        changes.push(`主題=${args.theme}`);
+      }
+      if (['normal', 'large', 'xlarge'].includes(args.fontSize)) {
+        HoldOnThemeEngine.setFontSize(args.fontSize);
+        changes.push(`字體=${args.fontSize}`);
+      }
+      if (changes.length === 0) return { success: false, error: '請指定 theme (dark/light/system) 或 fontSize (normal/large/xlarge)' };
+      return { success: true, theme: HoldOnThemeEngine.theme, fontSize: HoldOnThemeEngine.fontSize, message: `已更新外觀設定（${changes.join('、')}）✓` };
+    }
+    if (act === 'update_audio') {
+      if (typeof HoldOnVoiceEngine === 'undefined') return { success: false, error: '語音模組未載入' };
+      const changes = [];
+      if (['zh', 'en'].includes(args.lang)) {
+        if (typeof HoldOnI18n !== 'undefined' && typeof HoldOnI18n.setLang === 'function') HoldOnI18n.setLang(args.lang);
+        HoldOnVoiceEngine.setOutputLanguage(args.lang);
+        changes.push(`語言=${args.lang}`);
+      }
+      if (['female', 'male'].includes(args.coachGender)) {
+        HoldOnVoiceEngine.setNeuralGender(args.coachGender);
+        changes.push(`聲線=${args.coachGender}`);
+      }
+      if (this._toFiniteNum(args.volume) !== null) {
+        const rawV = this._toFiniteNum(args.volume);
+        const normV = rawV > 1 ? Math.max(0, Math.min(1, rawV / 100)) : Math.max(0, Math.min(1, rawV));
+        HoldOnVoiceEngine.setVoiceVolume(normV);
+        changes.push(`音量=${Math.round(normV * 100)}%`);
+      }
+      if (args.speechRate !== undefined && args.speechRate !== null && args.speechRate !== '') {
+        const sr = String(args.speechRate);
+        if (['0.8', '1.0', '1.2'].includes(sr)) {
+          HoldOnVoiceEngine.setSpeechRate(sr);
+          changes.push(`語速=${sr}x`);
+        }
+      }
+      if (typeof args.muted === 'boolean') {
+        HoldOnVoiceEngine.setAudioMuted(args.muted);
+        changes.push(args.muted ? '已靜音' : '已取消靜音');
+      }
+      if (typeof args.soundEffects === 'boolean') {
+        HoldOnVoiceEngine.setSoundEffects(args.soundEffects);
+        changes.push(`音效=${args.soundEffects ? '開' : '關'}`);
+      }
+      if (typeof HoldOnGeminiLiveEngine !== 'undefined' && typeof HoldOnGeminiLiveEngine._syncPlaybackGain === 'function') {
+        HoldOnGeminiLiveEngine._syncPlaybackGain();
+      }
+      if (changes.length === 0) return { success: false, error: '請提供要調整的語音設定參數' };
+      return { success: true, changes, message: `已更新語音設定（${changes.join('、')}）✓` };
+    }
+    if (act === 'get_memories') {
+      const prof = (typeof HoldOnCoachStore !== 'undefined' && typeof HoldOnCoachStore.getProfile === 'function')
+        ? HoldOnCoachStore.getProfile(uid)
+        : null;
+      return { success: true, memories: (prof && Array.isArray(prof.episodicExceptions)) ? prof.episodicExceptions : [] };
+    }
+    if (act === 'add_memory') {
+      const ruleText = String(args.memoryText || '').trim();
+      if (!ruleText) return { success: false, error: '請提供要記住的偏好或保護規則內容' };
+      if (typeof HoldOnCoachStore !== 'undefined' && typeof HoldOnCoachStore.getProfile === 'function' && typeof HoldOnCoachStore.saveProfile === 'function') {
+        const prof = HoldOnCoachStore.getProfile(uid) || { episodicExceptions: [] };
+        if (!Array.isArray(prof.episodicExceptions)) prof.episodicExceptions = [];
+        const entry = { rule: 'note', note: ruleText, createdAt: new Date().toISOString() };
+        prof.episodicExceptions.unshift(entry);
+        HoldOnCoachStore.saveProfile(uid, prof);
+        if (typeof HoldOnMemoryEngine !== 'undefined' && typeof HoldOnMemoryEngine.renderMyMemories === 'function') HoldOnMemoryEngine.renderMyMemories();
+        return { success: true, memory: entry, message: `已記住你的偏好：【${ruleText}】✓` };
+      }
+      return { success: false, error: '記憶模組未載入' };
+    }
+    if (act === 'delete_memory') {
+      if (typeof HoldOnCoachStore !== 'undefined' && typeof HoldOnCoachStore.getProfile === 'function' && typeof HoldOnCoachStore.saveProfile === 'function') {
+        const prof = HoldOnCoachStore.getProfile(uid) || { episodicExceptions: [] };
+        const arr = Array.isArray(prof.episodicExceptions) ? prof.episodicExceptions : [];
+        const q = String(args.memoryKeyword || args.memoryText || '').trim().toLowerCase();
+        const idx = q ? arr.findIndex(m => JSON.stringify(m).toLowerCase().includes(q)) : (arr.length > 0 ? 0 : -1);
+        if (idx < 0) return { success: false, error: '找不到相符的個人記憶' };
+        const [removed] = arr.splice(idx, 1);
+        prof.episodicExceptions = arr;
+        HoldOnCoachStore.saveProfile(uid, prof);
+        if (typeof HoldOnMemoryEngine !== 'undefined' && typeof HoldOnMemoryEngine.renderMyMemories === 'function') HoldOnMemoryEngine.renderMyMemories();
+        return { success: true, removed, remainingCount: arr.length, message: '已刪除該條個人記憶 ✓' };
+      }
+      return { success: false, error: '記憶模組未載入' };
+    }
+    return { success: false, error: `不支援的個人設定操作：${act}` };
+  },
+
   log_nutrition_entry(args = {}) {
-    const { foodName, calories, protein, carbs, fat, mealType } = args;
+    const { foodName, calories, protein, carbs, fat, mealType, date } = args;
     const fName = String(foodName || '').trim() || '高蛋白餐點';
     const calNum = this._toFiniteNum(calories);
     const cal = calNum !== null ? Math.max(0, calNum) : 400;
@@ -23450,7 +24099,7 @@ const HoldOnMcpTools = {
     const c = cNum !== null ? Math.max(0, cNum) : Math.round(cal * 0.1);
     const f = fNum !== null ? Math.max(0, fNum) : Math.round(cal * 0.02);
 
-    const todayStr = (typeof getLocalDateStr === 'function') ? getLocalDateStr() : (HoldOnNutritionEngine.currentDateStr || '');
+    const todayStr = this._resolveDateStr(date);
     const mType = ['breakfast', 'lunch', 'dinner', 'snack'].includes(String(mealType || '').toLowerCase())
       ? String(mealType).toLowerCase()
       : 'lunch';
@@ -25725,7 +26374,7 @@ const HoldOnVoiceAuditLogger = {
     const hasCancelled = Array.isArray(cancelledToolIds) && cancelledToolIds.length > 0;
     if (hasCancelled) reasons.push('tool_cancelled');
 
-    const ACTION_INTENT_RE = /(?:完組|做完|做咗|做左|完成這組|加一組|加組|減一組|減組|加重|減重|降重|降到|改成|調到|調輕|調重|換動作|換成|替換|跳過|休息|計時|記低|記一下|記錄|剛吃|剛喝|食咗|食左|飲咗|飲左|吃了|喝了|瞓咗|睡了|切換|打開|去到|去營養|去恢復|去紀錄|關掉|熱身組|建課表|停止訓練|唔練|結束訓練|掛斷|log\s+|add\s+a\s+set|drop\s+a\s+set|swap\s+|skip\s+rest|switch\s+to)/i;
+    const ACTION_INTENT_RE = /(?:完組|做完|做咗|做左|完成這組|加一組|加組|減一組|減組|加重|減重|降重|降到|改成|調到|調輕|調重|換動作|換成|替換|跳過|休息|計時|記低|記一下|記錄|剛吃|剛喝|食咗|食左|飲咗|飲左|吃了|喝了|瞓咗|睡了|切換|打開|去到|去營養|去恢復|去紀錄|關掉|熱身組|建課表|停止訓練|唔練|結束訓練|掛斷|開始訓練|開始練|開練|完成訓練|收工|放棄訓練|刪掉|刪除|改名|重命名|深色|淺色|字體|音量|語速|靜音|體重|體脂|身高|目標|歷史|最佳成績|PR|日曆|肌肉恢復|商店|方案|護腕|護膝|助力帶|腰帶|收藏|log\s+|add\s+a\s+set|drop\s+a\s+set|swap\s+|skip\s+rest|switch\s+to|start\s+workout|finish\s+workout|delete\s+)/i;
     const PURE_QUESTION_RE = /(?:夠嗎|好嗎|行不行|可不可以|得唔得|怎麼|點解|什麼|甚麼|為什麼|多少|why\b|how\b|should\s+i\b)/i;
     const CLAIMED_ACTION_RE = /(?:已幫你|幫你改咗|幫你改了|幫你記低|幫你記錄|幫你換咗|幫你換了|幫你加咗|幫你減咗|已切換|已記錄|已調整|已替換|已完組|已入庫|已更新課表|已跳過|i've\s+updated|i\s+updated|i\s+logged|switched\s+to|marked\s+.*complete)/i;
     const AI_UNABLE_RE = /(?:做唔到|操作唔到|幫你唔到|暫時無法|暫時沒辦法|無法操作|無法執行|不支援|支援唔到|找不到該|找不到這個|權限不足|系統錯誤|can't\s+do\s+that|unable\s+to\s+perform|cannot\s+execute)/i;
@@ -26328,7 +26977,8 @@ const HoldOnGeminiLiveEngine = {
       '3. 當學員明確要求切換頁面、完組打卡、調整重量/次數/休息時間、加減組、換動作、回報關節痛、記餐/查蛋白質、記錄睡眠、建立或微調課表、或掛斷通話時，務必呼叫對應工具並依據真實回傳結果簡短回覆。',
       '4. 當學員提到「熱身組／暖身組／一開始那組」要改重量或次數時，呼叫 adjust_next_set 必須傳入 setScope="first_warmup"（或指定全部熱身時傳 "warmup_all"），且 applyAllRemaining=false，絕不可改到正式組。',
       '5. 若學員回報任何疑似受傷、扭到、拉傷、閃到、抽筋、頭暈、胸悶胸痛、發麻或劇痛（>=7/10），必須立刻呼叫 emergency_stop_workout 強制終止訓練、嚴禁換動作繼續練！只有輕中度單純關節不適（4–6/10）才用 handle_joint_pain_safety 安全換動作；若部位與痛感不明先問 1 句確認。',
-      '6. 新增多日分化計畫（如推拉腿/PPL、上下肢/Upper-Lower、全身/Full Body、5天分化）必須呼叫 modify_or_create_routine(mode="create_split", splitType="ppl"|"upper_lower"|"full_body"|"ppl_ul_5day")；建立單日課表用 mode="create" 並填寫明確 routineName；刪除課表用 mode="delete"；修改既有課表重量/次數/休息才用 mode="modify"。'
+      '6. 新增多日分化計畫（如推拉腿/PPL、上下肢/Upper-Lower、全身/Full Body、5天分化）必須呼叫 modify_or_create_routine(mode="create_split", splitType="ppl"|"upper_lower"|"full_body"|"ppl_ul_5day")；建立單日課表用 mode="create" 並填寫明確 routineName；新增/移除課表內動作或改名用 mode="add_exercise"|"remove_exercise"|"rename"；刪除課表用 mode="delete"；修改既有課表重量/次數/休息才用 mode="modify"。',
+      '7. 你擁有整個 App 的完整操作權限，跟用戶親自點擊畫面一樣：可呼叫 get_full_app_snapshot 查看全 App 狀態（課表/餐點/恢復/歷史/PR/設定/商店）；用 navigate_page 切換任何分頁、設定子頁或打開/關閉彈窗；用 manage_workout_session 開始/結束/放棄訓練、勾選/取消組數完成或改標籤(N/W/D/F)；用 manage_nutrition_records 查詢/修改/刪除餐點或切換日期；用 manage_recovery_view 查看睡眠與翻轉前後人體圖檢查單一肌群；用 manage_records_and_history 查歷史/PR/日曆/重複或刪除舊紀錄；用 manage_store 操作方案與裝備收藏；用 manage_profile_and_settings 更新體重體脂目標、深淺色主題、字體大小、語言聲線、音量語速靜音與個人記憶。執行後務必依工具真實回傳結果簡短回覆，絕不可未呼叫工具就口頭聲稱已完成。'
     ].join('\n');
   },
 
@@ -26336,15 +26986,41 @@ const HoldOnGeminiLiveEngine = {
     return [{
       functionDeclarations: [
         {
+          name: 'get_full_app_snapshot',
+          description: 'Read a complete snapshot of the entire app: active tab, workout session, all saved routines, today meals, muscle recovery, history/PRs, user profile, theme/audio settings, and store state.',
+          behavior: 'NON_BLOCKING',
+          parameters: { type: 'OBJECT', properties: {} }
+        },
+        {
           name: 'navigate_page',
-          description: 'Switch app tabs or UI state (workout, nutrition, recovery, records, store, settings, open/close chat, switch language, or end call).',
+          description: 'Switch app tabs, settings sub-panels, or open/close any modal/drawer just like tapping the UI.',
           behavior: 'NON_BLOCKING',
           parameters: {
             type: 'OBJECT',
             properties: {
-              page: { type: 'STRING', description: 'Target tab: workout, nutrition, recovery, records, store, or settings.' },
-              uiAction: { type: 'STRING', description: 'Optional UI action: NONE, OPEN_CHAT, CLOSE_CHAT, SET_LANG_EN, SET_LANG_ZH, or END_CALL.' }
+              page: { type: 'STRING', description: 'Target tab: workout, nutrition, recovery, records, store, history, or settings.' },
+              settingsPanel: { type: 'STRING', description: 'Optional settings category when page=settings: account, theme, fontsize, language, or audio.' },
+              uiAction: { type: 'STRING', description: 'Optional UI action: NONE, OPEN_CHAT, CLOSE_CHAT, OPEN_EXERCISE_LIBRARY, OPEN_CREATE_EXERCISE, OPEN_MANUAL_MEAL, OPEN_PHOTO_MEAL, OPEN_BODY_UPDATE, OPEN_RECOMMENDED_ROUTINES, OPEN_USER_CENTER, CLOSE_MODALS, SET_LANG_EN, SET_LANG_ZH, or END_CALL.' }
             }
+          }
+        },
+        {
+          name: 'manage_workout_session',
+          description: 'Start a saved routine, start a blank workout (with optional exercises), finish and save the workout, discard the active workout, toggle set completion check, or change set tag (N/W/D/F).',
+          behavior: 'NON_BLOCKING',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              action: { type: 'STRING', description: 'start_routine, start_blank, finish, discard, toggle_set_check, or set_set_tag.' },
+              routineName: { type: 'STRING', description: 'Saved routine name when action=start_routine.' },
+              workoutName: { type: 'STRING', description: 'Workout title when action=start_blank.' },
+              exerciseQueries: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Optional exercise names to add when starting a blank workout.' },
+              exerciseQuery: { type: 'STRING', description: 'Exercise name when toggling set check or changing set tag.' },
+              setIndex: { type: 'INTEGER', description: '1-based set index.' },
+              completed: { type: 'BOOLEAN', description: 'Target completion state when action=toggle_set_check.' },
+              tag: { type: 'STRING', description: 'Set tag when action=set_set_tag: N (normal), W (warmup), D (drop), or F (failure).' }
+            },
+            required: ['action']
           }
         },
         {
@@ -26384,12 +27060,12 @@ const HoldOnGeminiLiveEngine = {
         },
         {
           name: 'adjust_rest_timer',
-          description: 'Skip the rest countdown timer or set rest duration in seconds.',
+          description: 'Start, skip/stop, reset, or adjust the rest countdown timer in seconds.',
           behavior: 'NON_BLOCKING',
           parameters: {
             type: 'OBJECT',
             properties: {
-              action: { type: 'STRING', description: 'skip or reset' },
+              action: { type: 'STRING', description: 'start, skip, stop, or reset.' },
               setSeconds: { type: 'INTEGER', description: 'Exact rest duration in seconds.' },
               secondsDelta: { type: 'INTEGER', description: 'Relative change in seconds.' }
             }
@@ -26422,13 +27098,16 @@ const HoldOnGeminiLiveEngine = {
         },
         {
           name: 'add_or_skip_exercise',
-          description: 'Add a new exercise to the current session or skip/remove an exercise.',
+          description: 'Add an exercise to the current session, skip/remove an exercise, or create a brand-new custom exercise in the library.',
           behavior: 'NON_BLOCKING',
           parameters: {
             type: 'OBJECT',
             properties: {
-              mode: { type: 'STRING', description: 'add or skip' },
+              mode: { type: 'STRING', description: 'add, skip, or create_custom.' },
               exerciseQuery: { type: 'STRING', description: 'Exercise name.' },
+              category: { type: 'STRING', description: 'Optional category when create_custom: chest, back, legs, shoulders, arms, or core.' },
+              equipment: { type: 'STRING', description: 'Optional equipment when create_custom: barbell, dumbbell, machine, cable, or bodyweight.' },
+              addToActiveWorkout: { type: 'BOOLEAN', description: 'Whether to also add the newly created custom exercise to the active workout.' },
               setsCount: { type: 'INTEGER', description: 'Number of sets when adding.' },
               weight: { type: 'NUMBER', description: 'Weight in kg when adding.' },
               reps: { type: 'INTEGER', description: 'Reps per set when adding.' }
@@ -26466,13 +27145,18 @@ const HoldOnGeminiLiveEngine = {
         },
         {
           name: 'get_nutrition_summary',
-          description: 'Get today consumed/remaining calories and protein/carbs/fat progress.',
+          description: 'Get consumed/remaining calories and protein/carbs/fat progress for today or a specified date.',
           behavior: 'NON_BLOCKING',
-          parameters: { type: 'OBJECT', properties: {} }
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              date: { type: 'STRING', description: 'Optional date: today, yesterday, or YYYY-MM-DD.' }
+            }
+          }
         },
         {
           name: 'log_nutrition_entry',
-          description: 'Log a meal or drink into today nutrition tracker.',
+          description: 'Log a meal or drink into the nutrition tracker for today or a specified date.',
           behavior: 'NON_BLOCKING',
           parameters: {
             type: 'OBJECT',
@@ -26482,28 +27166,135 @@ const HoldOnGeminiLiveEngine = {
               protein: { type: 'NUMBER', description: 'Protein in grams.' },
               carbs: { type: 'NUMBER', description: 'Carbs in grams.' },
               fat: { type: 'NUMBER', description: 'Fat in grams.' },
-              mealType: { type: 'STRING', description: 'breakfast, lunch, dinner, or snack.' }
+              mealType: { type: 'STRING', description: 'breakfast, lunch, dinner, or snack.' },
+              date: { type: 'STRING', description: 'Optional date: today, yesterday, or YYYY-MM-DD.' }
             },
             required: ['foodName', 'calories']
           }
         },
         {
-          name: 'modify_or_create_routine',
-          description: 'Create a multi-day split plan (PPL/推拉腿, Upper-Lower/上下肢, Full Body/全身, 5-day), create a single custom routine, modify weight/reps/rest of an existing routine, delete a saved routine, or preview a recommended split.',
+          name: 'manage_nutrition_records',
+          description: 'List, edit, or delete logged meals, or switch the nutrition tracker date.',
           behavior: 'NON_BLOCKING',
           parameters: {
             type: 'OBJECT',
             properties: {
-              mode: { type: 'STRING', description: 'create_split (for multi-day plans like PPL/推拉腿, Upper-Lower/上下肢, Full Body/全身, 5-day), create (single custom routine), modify (edit weight/reps/rest of an existing routine), delete (remove a saved routine), recommend_preview, or confirm_preview.' },
+              action: { type: 'STRING', description: 'get_meals, edit_meal, delete_meal, or change_date.' },
+              date: { type: 'STRING', description: 'today, yesterday, tomorrow, or YYYY-MM-DD.' },
+              mealName: { type: 'STRING', description: 'Existing meal name keyword to edit or delete.' },
+              newFoodName: { type: 'STRING', description: 'Updated name when editing.' },
+              calories: { type: 'NUMBER', description: 'Updated calories.' },
+              protein: { type: 'NUMBER', description: 'Updated protein in grams.' },
+              carbs: { type: 'NUMBER', description: 'Updated carbs in grams.' },
+              fat: { type: 'NUMBER', description: 'Updated fat in grams.' },
+              mealType: { type: 'STRING', description: 'breakfast, lunch, dinner, or snack.' },
+              deleteLast: { type: 'BOOLEAN', description: 'Delete the most recent meal entry.' },
+              editLast: { type: 'BOOLEAN', description: 'Edit the most recent meal entry.' }
+            },
+            required: ['action']
+          }
+        },
+        {
+          name: 'modify_or_create_routine',
+          description: 'Create a multi-day split plan (PPL/推拉腿, Upper-Lower/上下肢, Full Body/全身, 5-day), create a single custom routine, add/remove exercises inside a routine, rename a routine, modify weight/reps/rest, delete a saved routine, or preview a recommended split.',
+          behavior: 'NON_BLOCKING',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              mode: { type: 'STRING', description: 'create_split, create, modify, add_exercise, remove_exercise, rename, delete, recommend_preview, or confirm_preview.' },
               splitType: { type: 'STRING', description: 'ppl, upper_lower, full_body, or ppl_ul_5day (used when mode is create_split).' },
               routineName: { type: 'STRING', description: 'Routine name (e.g. 練背日, AI 自訂課表).' },
-              exerciseId: { type: 'STRING', description: 'Exercise ID or keyword when modifying.' },
+              newRoutineName: { type: 'STRING', description: 'New routine name when mode=rename.' },
+              exerciseId: { type: 'STRING', description: 'Exercise ID or keyword when modifying/adding/removing.' },
+              exerciseQuery: { type: 'STRING', description: 'Exercise name when mode=add_exercise or remove_exercise.' },
               exerciseQueries: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Optional list of exercise names when creating a custom single-day routine.' },
+              setsCount: { type: 'INTEGER', description: 'Number of sets when adding an exercise to a routine.' },
               weight: { type: 'NUMBER', description: 'Target weight in kg.' },
               reps: { type: 'INTEGER', description: 'Target reps.' },
               restTime: { type: 'INTEGER', description: 'Rest time in seconds.' }
             },
             required: ['mode']
+          }
+        },
+        {
+          name: 'manage_recovery_view',
+          description: 'Inspect today recovery and all muscle recovery percentages, flip the recovery body map front/back, or focus on a specific muscle group.',
+          behavior: 'NON_BLOCKING',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              action: { type: 'STRING', description: 'get_status, inspect_muscle, or toggle_body_view.' },
+              muscle: { type: 'STRING', description: 'Target muscle (chest, back, shoulders, quads, hamstrings, glutes, biceps, triceps, abs, calves, or Chinese name).' },
+              view: { type: 'STRING', description: 'front or back when action=toggle_body_view.' }
+            },
+            required: ['action']
+          }
+        },
+        {
+          name: 'manage_records_and_history',
+          description: 'View workout history, check PRs, jump to a calendar date, repeat a past workout, or delete a historical workout record.',
+          behavior: 'NON_BLOCKING',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              action: { type: 'STRING', description: 'get_history, get_prs, inspect_date, repeat_workout, or delete_history.' },
+              date: { type: 'STRING', description: 'today, yesterday, or YYYY-MM-DD when inspecting calendar date.' },
+              workoutName: { type: 'STRING', description: 'Past workout name keyword for repeat/delete.' },
+              exerciseQuery: { type: 'STRING', description: 'Optional exercise filter for get_prs.' },
+              limit: { type: 'INTEGER', description: 'Max number of history items.' },
+              deleteLast: { type: 'BOOLEAN', description: 'Delete the most recent workout history record.' }
+            },
+            required: ['action']
+          }
+        },
+        {
+          name: 'manage_store',
+          description: 'Browse store plans/addons/gear, switch monthly/annual billing, view/select a plan, unlock an addon, or save/focus protective gear.',
+          behavior: 'NON_BLOCKING',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              action: { type: 'STRING', description: 'list, set_billing_cycle, view_plan, select_plan, unlock_addon, toggle_gear_save, or focus_gear.' },
+              billingCycle: { type: 'STRING', description: 'monthly or annual.' },
+              planId: { type: 'STRING', description: 'free, pro, or elite.' },
+              addonQuery: { type: 'STRING', description: 'Addon ID or Chinese name.' },
+              gearQuery: { type: 'STRING', description: 'Gear ID or name (e.g. 護腕, 護膝, 助力帶, 腰帶).' }
+            },
+            required: ['action']
+          }
+        },
+        {
+          name: 'manage_profile_and_settings',
+          description: 'Update user profile/body stats/goals, change dark/light theme or font size, adjust language/voice/volume/speed/mute/sound effects, or read/add/delete personal memories.',
+          behavior: 'NON_BLOCKING',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              action: { type: 'STRING', description: 'update_profile, update_appearance, update_audio, get_memories, add_memory, or delete_memory.' },
+              name: { type: 'STRING' },
+              weight: { type: 'NUMBER' },
+              bodyFat: { type: 'NUMBER' },
+              height: { type: 'NUMBER' },
+              age: { type: 'INTEGER' },
+              gender: { type: 'STRING', description: 'male or female' },
+              goal: { type: 'STRING', description: 'muscle, fatloss, or fitness' },
+              experience: { type: 'STRING', description: 'beginner, novice, intermediate, or advanced' },
+              weeklyDays: { type: 'INTEGER' },
+              dietStyle: { type: 'STRING' },
+              dietRestrictions: { type: 'ARRAY', items: { type: 'STRING' } },
+              jointLimits: { type: 'ARRAY', items: { type: 'STRING' } },
+              theme: { type: 'STRING', description: 'dark, light, or system' },
+              fontSize: { type: 'STRING', description: 'normal, large, or xlarge' },
+              lang: { type: 'STRING', description: 'zh or en' },
+              coachGender: { type: 'STRING', description: 'female or male' },
+              volume: { type: 'NUMBER', description: '0 to 100 (percentage) or 0.0 to 1.0' },
+              speechRate: { type: 'STRING', description: '0.8, 1.0, or 1.2' },
+              muted: { type: 'BOOLEAN' },
+              soundEffects: { type: 'BOOLEAN' },
+              memoryText: { type: 'STRING' },
+              memoryKeyword: { type: 'STRING' }
+            },
+            required: ['action']
           }
         },
         {
@@ -26539,10 +27330,14 @@ const HoldOnGeminiLiveEngine = {
     let note = '';
 
     try {
-      if (name === 'navigate_page') {
+      if (name === 'get_full_app_snapshot' && typeof HoldOnMcpTools !== 'undefined') {
+        res = HoldOnMcpTools.get_full_app_snapshot();
+        note = '已讀取全 App 狀態 ✓';
+      } else if (name === 'navigate_page') {
         const uiAct = String(a.uiAction || 'NONE').toUpperCase().trim();
         const pg = a.page ? String(a.page).toLowerCase().trim() : '';
-        const allowedPages = ['workout', 'nutrition', 'recovery', 'records', 'store', 'settings'];
+        const settingsCat = a.settingsPanel ? String(a.settingsPanel).toLowerCase().trim() : '';
+        const allowedPages = ['workout', 'nutrition', 'recovery', 'records', 'store', 'history', 'settings'];
         const navOutcomes = [];
         let handledAny = false;
 
@@ -26566,33 +27361,57 @@ const HoldOnGeminiLiveEngine = {
           CoachChatBottomSheet.open();
           note = '展開對話視窗 ✓';
           navOutcomes.push('已展開對話視窗');
-        } else if (uiAct === 'CLOSE_CHAT') {
+        } else if (uiAct === 'CLOSE_CHAT' || uiAct === 'CLOSE_MODALS') {
           handledAny = true;
           if (typeof closeBlockingModals === 'function') closeBlockingModals();
-          if (typeof CoachChatBottomSheet !== 'undefined') CoachChatBottomSheet.close();
+          if (uiAct === 'CLOSE_CHAT' && typeof CoachChatBottomSheet !== 'undefined') CoachChatBottomSheet.close();
           note = '關閉對話與彈窗 ✓';
           navOutcomes.push('已關閉對話與彈窗');
+        } else if (uiAct === 'OPEN_EXERCISE_LIBRARY' && typeof openExerciseModal === 'function') {
+          handledAny = true; openExerciseModal(false); note = '打開動作庫 ✓'; navOutcomes.push('已打開動作庫');
+        } else if (uiAct === 'OPEN_CREATE_EXERCISE' && typeof openCreateExerciseModal === 'function') {
+          handledAny = true; openCreateExerciseModal(false); note = '打開新增自訂動作視窗 ✓'; navOutcomes.push('已打開新增動作視窗');
+        } else if (uiAct === 'OPEN_MANUAL_MEAL' && typeof openManualMealModal === 'function') {
+          handledAny = true; openManualMealModal(); note = '打開手動記餐視窗 ✓'; navOutcomes.push('已打開手動記餐視窗');
+        } else if (uiAct === 'OPEN_PHOTO_MEAL') {
+          handledAny = true; if (typeof switchTab === 'function') switchTab('nutrition');
+          const fi = document.querySelector('#nutrition-photo-input, input[type="file"][accept*="image"]');
+          if (fi && typeof fi.click === 'function') fi.click();
+          note = '開啟拍照分析餐點 ✓'; navOutcomes.push('已開啟餐點拍照入口');
+        } else if (uiAct === 'OPEN_BODY_UPDATE' && typeof openUpdateBodyModal === 'function') {
+          handledAny = true; openUpdateBodyModal(); note = '打開體態更新視窗 ✓'; navOutcomes.push('已打開體態更新視窗');
+        } else if (uiAct === 'OPEN_RECOMMENDED_ROUTINES' && typeof openRecommendedRoutinesModal === 'function') {
+          handledAny = true; openRecommendedRoutinesModal(false); note = '打開推薦課表庫 ✓'; navOutcomes.push('已打開推薦課表庫');
+        } else if (uiAct === 'OPEN_USER_CENTER' && typeof openUserCenterModal === 'function') {
+          handledAny = true; openUserCenterModal(); note = '打開個人中心 ✓'; navOutcomes.push('已打開個人中心');
         }
 
         if (pg) {
           if (!allowedPages.includes(pg)) {
-            res = { success: false, error: `不支援的頁面名稱：${pg}（可用：workout, nutrition, recovery, records, store, settings）` };
+            res = { success: false, error: `不支援的頁面名稱：${pg}（可用：${allowedPages.join(', ')}）` };
           } else {
             handledAny = true;
             if (pg === 'settings' && typeof openSettingsPage === 'function') {
               openSettingsPage();
+              if (settingsCat && typeof switchSettingsCategory === 'function' && ['account', 'theme', 'fontsize', 'language', 'audio'].includes(settingsCat)) {
+                switchSettingsCategory(settingsCat);
+                navOutcomes.push(`已切換設定分頁：${settingsCat}`);
+              }
             } else if (typeof switchTab === 'function') {
               switchTab(pg);
             }
             note = note || `切換至 ${pg} 頁面 ✓`;
             navOutcomes.push(`已切換至 ${pg}`);
-            res = { success: true, page: pg, uiAction: uiAct, message: navOutcomes.join('；') };
+            res = { success: true, page: pg, settingsPanel: settingsCat || null, uiAction: uiAct, message: navOutcomes.join('；') };
           }
         } else if (handledAny) {
           res = { success: true, uiAction: uiAct, message: navOutcomes.join('；') };
         } else {
           res = { success: false, error: '請指定要切換的頁面或 UI 動作' };
         }
+      } else if (name === 'manage_workout_session' && typeof HoldOnMcpTools !== 'undefined') {
+        res = HoldOnMcpTools.manage_workout_session(a);
+        if (res && res.success) note = res.message || '訓練狀態已更新 ✓';
       } else if (name === 'get_workout_state' && typeof HoldOnMcpTools !== 'undefined') {
         res = HoldOnMcpTools.get_workout_state();
         note = res.inWorkout ? `查詢進行中：${(res.exerciseName || '').split(' (')[0]}` : '查詢課表狀態 ✓';
@@ -26644,6 +27463,13 @@ const HoldOnGeminiLiveEngine = {
         const exMode = String(a.mode || '').toLowerCase().trim();
         if (exMode === 'skip') {
           res = HoldOnMcpTools.remove_or_skip_exercise({ exerciseQuery: a.exerciseQuery || '' });
+        } else if (exMode === 'create_custom') {
+          res = HoldOnMcpTools.create_custom_exercise({
+            name: a.exerciseQuery || '',
+            category: a.category,
+            equipment: a.equipment,
+            addToActiveWorkout: Boolean(a.addToActiveWorkout)
+          });
         } else if (exMode === 'add') {
           res = HoldOnMcpTools.add_exercise_to_session({
             exerciseQuery: a.exerciseQuery || '',
@@ -26652,7 +27478,7 @@ const HoldOnGeminiLiveEngine = {
             reps: a.reps
           });
         } else {
-          res = { success: false, error: `無效的操作模式：${a.mode || ''}（請使用 add 或 skip）` };
+          res = { success: false, error: `無效的操作模式：${a.mode || ''}（請使用 add、skip 或 create_custom）` };
         }
         if (res && res.success) note = res.message || '已更新訓練動作 ✓';
       } else if (name === 'emergency_stop_workout' && typeof HoldOnMcpTools !== 'undefined') {
@@ -26702,9 +27528,10 @@ const HoldOnGeminiLiveEngine = {
           if (res && res.success) note = res.message || `關節安全降階 (${joint}) ✓`;
         }
       } else if (name === 'get_nutrition_summary' && typeof HoldOnMcpTools !== 'undefined') {
-        res = HoldOnMcpTools.get_nutrition_summary();
+        const dStr = a.date ? HoldOnMcpTools._resolveDateStr(a.date) : '';
+        res = HoldOnMcpTools.get_nutrition_summary(dStr);
         const gapP = Math.max(0, (res.macros?.protein?.target || 140) - (res.macros?.protein?.consumed || 0));
-        note = `今日已吃 ${res.consumedCalories} kcal · 蛋白尚缺 ${gapP}g`;
+        note = `${dStr || '今日'}已吃 ${res.consumedCalories} kcal · 蛋白尚缺 ${gapP}g`;
       } else if (name === 'log_nutrition_entry' && typeof HoldOnMcpTools !== 'undefined') {
         res = HoldOnMcpTools.log_nutrition_entry({
           foodName: a.foodName || '餐點',
@@ -26712,9 +27539,25 @@ const HoldOnGeminiLiveEngine = {
           protein: a.protein,
           carbs: a.carbs,
           fat: a.fat,
-          mealType: a.mealType || 'lunch'
+          mealType: a.mealType || 'lunch',
+          date: a.date
         });
         if (res && res.success) note = res.message || '飲食入庫 ✓';
+      } else if (name === 'manage_nutrition_records' && typeof HoldOnMcpTools !== 'undefined') {
+        res = HoldOnMcpTools.manage_nutrition_records(a);
+        if (res && res.success) note = res.message || '飲食紀錄已更新 ✓';
+      } else if (name === 'manage_recovery_view' && typeof HoldOnMcpTools !== 'undefined') {
+        res = HoldOnMcpTools.manage_recovery_view(a);
+        if (res && res.success) note = res.message || '恢復狀態已更新 ✓';
+      } else if (name === 'manage_records_and_history' && typeof HoldOnMcpTools !== 'undefined') {
+        res = HoldOnMcpTools.manage_records_and_history(a);
+        if (res && res.success) note = res.message || '歷史紀錄操作完成 ✓';
+      } else if (name === 'manage_store' && typeof HoldOnMcpTools !== 'undefined') {
+        res = HoldOnMcpTools.manage_store(a);
+        if (res && res.success) note = res.message || '商店操作完成 ✓';
+      } else if (name === 'manage_profile_and_settings' && typeof HoldOnMcpTools !== 'undefined') {
+        res = HoldOnMcpTools.manage_profile_and_settings(a);
+        if (res && res.success) note = res.message || '個人設定已更新 ✓';
       } else if (name === 'modify_or_create_routine' && typeof HoldOnMcpTools !== 'undefined') {
         const mode = String(a.mode || 'modify').toLowerCase().trim();
         const recentUserText = `${(this._turnUserParts || []).join(' ')} ${this._inputTranscriptBuf || ''}`.trim();
@@ -26739,6 +27582,27 @@ const HoldOnGeminiLiveEngine = {
           }
           res = { success: true, reply: recOut.reply, previewReady: true };
           note = recOut.mcpTitle || '推薦課表預覽 ✓';
+        } else if (mode === 'add_exercise') {
+          res = HoldOnMcpTools.add_exercise_to_routine({
+            routineName: a.routineName,
+            exerciseQuery: a.exerciseQuery || a.exerciseId,
+            weight: a.weight,
+            reps: a.reps,
+            setsCount: a.setsCount
+          });
+          if (res && res.success) note = res.message || '已在課表新增動作 ✓';
+        } else if (mode === 'remove_exercise') {
+          res = HoldOnMcpTools.remove_exercise_from_routine({
+            routineName: a.routineName,
+            exerciseQuery: a.exerciseQuery || a.exerciseId
+          });
+          if (res && res.success) note = res.message || '已從課表移除動作 ✓';
+        } else if (mode === 'rename') {
+          res = HoldOnMcpTools.rename_routine({
+            routineName: a.routineName,
+            newRoutineName: a.newRoutineName
+          });
+          if (res && res.success) note = res.message || '已重新命名課表 ✓';
         } else if (mode === 'delete' || mode === 'remove') {
           res = HoldOnMcpTools.delete_routine({ routineName: a.routineName });
           if (res && res.success) note = res.message || '已刪除課表 ✓';
